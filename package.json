@@ -1,0 +1,25 @@
+{
+  "name": "plexus",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Real-time crowd intelligence and navigation platform for large-scale events",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n engine,server,web -c cyan,green,blue \"npm run dev --workspace=@plexus/engine\" \"npm run dev --workspace=@plexus/server\" \"npm run dev --workspace=@plexus/web\"",
+    "build": "npm run build --workspace=@plexus/engine && npm run build --workspace=@plexus/server && npm run build --workspace=@plexus/web",
+    "typecheck": "npm run typecheck --workspace=@plexus/engine && npm run typecheck --workspace=@plexus/server && npm run typecheck --workspace=@plexus/web",
+    "test": "npm run test --workspace=@plexus/engine && npm run test --workspace=@plexus/server && npm run test --workspace=@plexus/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  }
+}
