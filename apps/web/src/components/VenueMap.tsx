@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type {
   CongestionLevel,
   Facility,
+  ProjectedAttendeeLocation,
   SimulationSnapshot,
   VenueGraph,
   VenueNode,
@@ -14,6 +15,7 @@ export interface VenueMapProps {
   onSelectNode: (nodeId: string) => void;
   showHeatmap?: boolean;
   showAgents?: boolean;
+  selfLocation?: ProjectedAttendeeLocation | null;
 }
 
 const HEATMAP_FILL: Record<CongestionLevel, string> = {
@@ -39,6 +41,7 @@ export function VenueMap({
   onSelectNode,
   showHeatmap = true,
   showAgents = true,
+  selfLocation = null,
 }: VenueMapProps) {
   const nodeById = useMemo(() => {
     const map = new Map<string, VenueNode>();
@@ -203,7 +206,44 @@ export function VenueMap({
             </g>
           );
         })}
+
+        {/* Attendee's own live location (when shared and inside venue bounds) */}
+        {selfLocation && selfLocation.insideVenueBounds && (
+          <g className="self-location-marker" aria-label="Your live location">
+            <circle
+              cx={selfLocation.x}
+              cy={selfLocation.y}
+              r={Math.min(35, Math.max(6, selfLocation.accuracyMeters * 0.4))}
+              fill="rgba(56, 189, 248, 0.16)"
+              stroke="#38bdf8"
+              strokeWidth={1}
+              strokeDasharray="2 2"
+            />
+            <circle
+              cx={selfLocation.x}
+              cy={selfLocation.y}
+              r={4.2}
+              fill="#38bdf8"
+              stroke="#ffffff"
+              strokeWidth={1.6}
+            />
+            <text
+              x={selfLocation.x}
+              y={selfLocation.y - 8}
+              textAnchor="middle"
+              className="venue-node-label"
+            >
+              You (Live)
+            </text>
+          </g>
+        )}
       </svg>
+
+      {selfLocation && !selfLocation.insideVenueBounds && (
+        <div className="remote-gps-note">
+          Your live GPS position is outside the demo venue perimeter (remote test mode).
+        </div>
+      )}
 
       <div className="map-legend" aria-label="Map legend">
         <div className="legend-group">
@@ -222,18 +262,20 @@ export function VenueMap({
           </span>
         </div>
 
-        <div className="legend-group">
-          <span className="legend-title">Simulated Agents</span>
-          <span className="legend-item">
-            <span className="dot dot-moving" /> Moving
-          </span>
-          <span className="legend-item">
-            <span className="dot dot-dwelling" /> Dwelling
-          </span>
-          <span className="legend-item">
-            <span className="dot dot-exiting" /> Exiting
-          </span>
-        </div>
+        {showAgents && (
+          <div className="legend-group">
+            <span className="legend-title">Simulated Agents</span>
+            <span className="legend-item">
+              <span className="dot dot-moving" /> Moving
+            </span>
+            <span className="legend-item">
+              <span className="dot dot-dwelling" /> Dwelling
+            </span>
+            <span className="legend-item">
+              <span className="dot dot-exiting" /> Exiting
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );

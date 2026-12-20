@@ -13,6 +13,10 @@ export const WINTER_FESTIVAL_VENUE: VenueGraph = {
     widthMeters: 400,
     heightMeters: 300,
   },
+  geoOrigin: {
+    latitude: 45.4215,
+    longitude: -75.6972,
+  },
   nodes: [
     {
       id: 'gate-north',

@@ -59,6 +59,11 @@ export interface Facility {
   description?: string;
 }
 
+export interface GeoOrigin {
+  latitude: number;
+  longitude: number;
+}
+
 export interface VenueGraph {
   id: string;
   name: string;
@@ -67,6 +72,7 @@ export interface VenueGraph {
     widthMeters: number;
     heightMeters: number;
   };
+  geoOrigin?: GeoOrigin;
   nodes: VenueNode[];
   edges: VenueEdge[];
   facilities: Facility[];

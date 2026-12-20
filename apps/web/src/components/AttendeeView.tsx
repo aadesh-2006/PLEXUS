@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import type { FacilityCategory, VenueGraph } from '@plexus/engine';
+import type { LiveLocationState } from '../hooks/useLiveLocationSharing';
 import type { SimulationStreamState } from '../hooks/useSimulationStream';
 import { VenueMap } from './VenueMap';
 
 interface AttendeeViewProps {
   venue: VenueGraph;
   stream: SimulationStreamState;
+  liveLocation: LiveLocationState;
 }
 
 const FILTER_OPTIONS: Array<{ label: string; value: 'all' | FacilityCategory }> = [
@@ -16,8 +18,8 @@ const FILTER_OPTIONS: Array<{ label: string; value: 'all' | FacilityCategory }> 
   { label: 'Medical', value: 'medical' },
 ];
 
-export function AttendeeView({ venue, stream }: AttendeeViewProps) {
-  const { snapshot } = stream;
+export function AttendeeView({ venue, stream, liveLocation }: AttendeeViewProps) {
+  const { mode, snapshot } = stream;
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>('fac-food-village');
   const [categoryFilter, setCategoryFilter] = useState<'all' | FacilityCategory>('all');
 
@@ -40,15 +42,11 @@ export function AttendeeView({ venue, stream }: AttendeeViewProps) {
   const activeNodeId = selectedFacility?.nodeId ?? selectedNode?.id ?? null;
   const nodeOcc = activeNodeId ? (snapshot?.nodeOccupancy?.[activeNodeId] ?? 0) : 0;
 
+  const isSharingActive =
+    liveLocation.status === 'sharing' || liveLocation.status === 'requesting';
+
   return (
     <div className="experience-layout">
-      <div className="sim-notice">
-        <span className="sim-badge">SIMULATED VENUE FEED</span>
-        <span>
-          Explore {venue.name}, discover facilities, and view live simulated crowd density.
-        </span>
-      </div>
-
       <div className="workspace-grid">
         <section className="map-panel" aria-label="Attendee venue map">
           <VenueMap
@@ -57,11 +55,72 @@ export function AttendeeView({ venue, stream }: AttendeeViewProps) {
             selectedNodeId={activeNodeId}
             onSelectNode={setSelectedNodeId}
             showHeatmap
-            showAgents
+            showAgents={mode === 'simulation'}
+            selfLocation={liveLocation.selfLocation}
           />
         </section>
 
-        <aside className="side-panel" aria-label="Facility discovery and upcoming features">
+        <aside className="side-panel" aria-label="Location sharing and facility discovery">
+          <div className="inspector-card">
+            <div className="card-header-row">
+              <h3>Live Location Sharing</h3>
+              <span className={`sharing-pill status-${liveLocation.status}`}>
+                {liveLocation.status === 'sharing'
+                  ? 'Sharing'
+                  : liveLocation.status === 'requesting'
+                    ? 'Requesting...'
+                    : liveLocation.status === 'denied'
+                      ? 'Denied'
+                      : liveLocation.status === 'unavailable'
+                        ? 'Unavailable'
+                        : liveLocation.status === 'error'
+                          ? 'Error'
+                          : 'Off'}
+              </span>
+            </div>
+
+            <p className="muted">
+              Opt-in only. Your precise location is never shown to organizers or unrelated attendees.
+              Browser geolocation may be unreliable indoors.
+            </p>
+
+            <div className="sharing-actions">
+              {!isSharingActive ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void liveLocation.startSharing()}
+                >
+                  Share My Location
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => void liveLocation.stopSharing()}
+                >
+                  Stop Sharing
+                </button>
+              )}
+            </div>
+
+            {liveLocation.selfLocation && (
+              <div className="inspector-meta" style={{ marginTop: '0.6rem' }}>
+                Accuracy: <strong>±{Math.round(liveLocation.selfLocation.accuracyMeters)} m</strong> ·
+                Venue Bounds:{' '}
+                <strong>
+                  {liveLocation.selfLocation.insideVenueBounds ? 'Inside' : 'Outside (Remote)'}
+                </strong>
+              </div>
+            )}
+
+            {liveLocation.errorMessage && (
+              <p className="sharing-error" role="status">
+                {liveLocation.errorMessage}
+              </p>
+            )}
+          </div>
+
           <div className="inspector-card">
             <div className="card-header-row">
               <h3>Facility Discovery</h3>
@@ -114,7 +173,7 @@ export function AttendeeView({ venue, stream }: AttendeeViewProps) {
               </p>
               <div className="inspector-meta">
                 Status: <span>{selectedFacility.isOperational ? 'Open' : 'Closed'}</span> ·
-                Simulated Crowd: <span>{nodeOcc}</span>
+                Crowd Nearby: <span>{nodeOcc}</span>
               </div>
             </div>
           )}

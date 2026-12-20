@@ -1,4 +1,5 @@
 import type { CongestionLevel, CrowdAgent, DensityCell } from './crowd.js';
+import type { LocationSource, OperatingMode } from './location.js';
 import type { CongestionAlert, Incident } from './operations.js';
 import type { Coordinates, VenueGraph } from './venue.js';
 
@@ -15,6 +16,8 @@ export interface SimulationScenario {
 
 export interface SimulationSnapshot {
   scenarioId: string;
+  mode?: OperatingMode;
+  source?: LocationSource;
   tick: number;
   timestamp: string;
   totalAgents: number;

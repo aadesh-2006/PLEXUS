@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SimulationSnapshot } from '@plexus/engine';
+import type { OperatingMode, SimulationSnapshot } from '@plexus/engine';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting';
 
 export interface SimulationStreamState {
   connectionStatus: ConnectionStatus;
+  mode: OperatingMode;
   running: boolean;
   population: number;
   snapshot: SimulationSnapshot | null;
   error: string | null;
+  setMode: (mode: OperatingMode) => Promise<void>;
   sendControl: (action: 'start' | 'pause' | 'reset') => Promise<void>;
   updatePopulation: (population: number) => Promise<void>;
 }
@@ -18,6 +20,7 @@ const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://127.
 
 interface SnapshotEnvelope {
   type: 'snapshot';
+  mode?: OperatingMode;
   running: boolean;
   population: number;
   snapshot: SimulationSnapshot;
@@ -25,6 +28,7 @@ interface SnapshotEnvelope {
 
 export function useSimulationStream(): SimulationStreamState {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
+  const [mode, setModeState] = useState<OperatingMode>('simulation');
   const [running, setRunning] = useState(false);
   const [population, setPopulation] = useState(350);
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
@@ -57,8 +61,11 @@ export function useSimulationStream(): SimulationStreamState {
 
       ws.onmessage = (event) => {
         try {
-          const data = JSON.parse(String(event.data)) as SnapshotEnvelope | { type: 'error'; message: string };
+          const data = JSON.parse(String(event.data)) as
+            | SnapshotEnvelope
+            | { type: 'error'; message: string };
           if (data.type === 'snapshot') {
+            if (data.mode) setModeState(data.mode);
             setRunning(data.running);
             setPopulation(data.population);
             setSnapshot(data.snapshot);
@@ -97,7 +104,7 @@ export function useSimulationStream(): SimulationStreamState {
     };
   }, []);
 
-  const postSimulationAction = useCallback(async (path: string, body?: object) => {
+  const postAction = useCallback(async (path: string, body?: object) => {
     try {
       const response = await fetch(`${API_BASE}${path}`, {
         method: 'POST',
@@ -106,6 +113,7 @@ export function useSimulationStream(): SimulationStreamState {
       });
 
       const payload = (await response.json()) as {
+        mode?: OperatingMode;
         running?: boolean;
         population?: number;
         snapshot?: SimulationSnapshot;
@@ -113,10 +121,11 @@ export function useSimulationStream(): SimulationStreamState {
       };
 
       if (!response.ok) {
-        setError(payload.error ?? 'Simulation request failed.');
+        setError(payload.error ?? 'Request failed.');
         return;
       }
 
+      if (payload.mode) setModeState(payload.mode);
       if (payload.snapshot) {
         setRunning(Boolean(payload.running));
         if (typeof payload.population === 'number') {
@@ -126,30 +135,39 @@ export function useSimulationStream(): SimulationStreamState {
       }
       setError(null);
     } catch {
-      setError('Unable to reach simulation server.');
+      setError('Unable to reach PLEXUS server.');
     }
   }, []);
 
+  const setMode = useCallback(
+    async (nextMode: OperatingMode) => {
+      await postAction('/api/mode', { mode: nextMode });
+    },
+    [postAction],
+  );
+
   const sendControl = useCallback(
     async (action: 'start' | 'pause' | 'reset') => {
-      await postSimulationAction(`/api/simulation/${action}`);
+      await postAction(`/api/simulation/${action}`);
     },
-    [postSimulationAction],
+    [postAction],
   );
 
   const updatePopulation = useCallback(
     async (nextPopulation: number) => {
-      await postSimulationAction('/api/simulation/population', { population: nextPopulation });
+      await postAction('/api/simulation/population', { population: nextPopulation });
     },
-    [postSimulationAction],
+    [postAction],
   );
 
   return {
     connectionStatus,
+    mode,
     running,
     population,
     snapshot,
     error,
+    setMode,
     sendControl,
     updatePopulation,
   };
