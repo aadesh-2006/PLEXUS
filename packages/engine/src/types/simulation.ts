@@ -23,6 +23,8 @@ export interface SimulationSnapshot {
   activeAlerts: CongestionAlert[];
   activeIncidents: Incident[];
   overallCongestion: CongestionLevel;
+  nodeOccupancy?: Record<string, number>;
+  edgeOccupancy?: Record<string, number>;
 }
 
 export interface RouteRequest {
