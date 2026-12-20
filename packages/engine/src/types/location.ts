@@ -20,6 +20,7 @@ export interface ProjectedAttendeeLocation {
   x: number;
   y: number;
   insideVenueBounds: boolean;
+  geoConfigured: boolean;
   accuracyMeters: number;
   timestamp: string;
   heading?: number;

@@ -136,10 +136,12 @@ export function buildApp(config: ServerConfig): AppInstance {
     }
 
     const removed = ingestionService.stopLiveSharing(session.attendeeId);
+    const sessionRevoked = sessionService.revokeSession(request.headers.authorization);
     simulationService.broadcastLiveUpdate();
     return {
       stopped: true,
       removed,
+      sessionRevoked,
     };
   });
 

@@ -64,9 +64,37 @@ describe('Unified live & simulation pipeline', () => {
         latitude: 120,
         longitude: -75.69,
         accuracyMeters: 10,
+        timestamp: new Date().toISOString(),
       },
     });
     expect(badCoords.statusCode).toBe(400);
+
+    // Reject missing timestamp
+    const missingTs = await app.fastify.inject({
+      method: 'POST',
+      url: '/api/locations/live',
+      headers: { authorization: `Bearer ${sessionA.sessionToken}` },
+      payload: {
+        latitude: 45.421,
+        longitude: -75.696,
+        accuracyMeters: 10,
+      },
+    });
+    expect(missingTs.statusCode).toBe(400);
+
+    // Reject malformed timestamp
+    const malformedTs = await app.fastify.inject({
+      method: 'POST',
+      url: '/api/locations/live',
+      headers: { authorization: `Bearer ${sessionA.sessionToken}` },
+      payload: {
+        latitude: 45.421,
+        longitude: -75.696,
+        accuracyMeters: 10,
+        timestamp: 'not-a-valid-timestamp',
+      },
+    });
+    expect(malformedTs.statusCode).toBe(400);
 
     // Valid update: even if client sends a spoofed attendeeId, server binds to sessionA.attendeeId
     const inside = projectVenueToLatLng(WINTER_FESTIVAL_VENUE, 200, 150);
@@ -113,7 +141,7 @@ describe('Unified live & simulation pipeline', () => {
     expect(modeLive.json().snapshot.totalAgents).toBe(1);
     expect(modeLive.json().snapshot.agents).toEqual([]);
 
-    // Stop sharing removes live location immediately
+    // Stop sharing removes live location immediately and revokes session token
     const stopRes = await app.fastify.inject({
       method: 'POST',
       url: '/api/locations/stop',
@@ -121,6 +149,50 @@ describe('Unified live & simulation pipeline', () => {
     });
     expect(stopRes.statusCode).toBe(200);
     expect(stopRes.json().removed).toBe(true);
+    expect(stopRes.json().sessionRevoked).toBe(true);
+
+    // Revoked token cannot submit another location update
+    const afterRevokeLive = await app.fastify.inject({
+      method: 'POST',
+      url: '/api/locations/live',
+      headers: { authorization: `Bearer ${sessionA.sessionToken}` },
+      payload: {
+        latitude: inside.latitude,
+        longitude: inside.longitude,
+        accuracyMeters: 9,
+        timestamp: new Date().toISOString(),
+      },
+    });
+    expect(afterRevokeLive.statusCode).toBe(401);
+
+    // Re-joining creates a usable new session token
+    const rejoin = await app.fastify.inject({
+      method: 'POST',
+      url: `/api/events/${WINTER_FESTIVAL_VENUE.id}/join`,
+    });
+    expect(rejoin.statusCode).toBe(200);
+    const sessionA2 = rejoin.json() as { attendeeId: string; sessionToken: string };
+    expect(sessionA2.sessionToken).not.toBe(sessionA.sessionToken);
+
+    const rejoinLive = await app.fastify.inject({
+      method: 'POST',
+      url: '/api/locations/live',
+      headers: { authorization: `Bearer ${sessionA2.sessionToken}` },
+      payload: {
+        latitude: inside.latitude,
+        longitude: inside.longitude,
+        accuracyMeters: 9,
+        timestamp: new Date().toISOString(),
+      },
+    });
+    expect(rejoinLive.statusCode).toBe(200);
+
+    // Clean up rejoin session
+    await app.fastify.inject({
+      method: 'POST',
+      url: '/api/locations/stop',
+      headers: { authorization: `Bearer ${sessionA2.sessionToken}` },
+    });
 
     const afterStop = await app.fastify.inject({ method: 'GET', url: '/api/simulation' });
     expect(afterStop.json().snapshot.totalAgents).toBe(0);

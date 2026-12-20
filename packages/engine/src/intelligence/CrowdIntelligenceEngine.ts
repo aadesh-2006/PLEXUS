@@ -50,6 +50,7 @@ export class CrowdIntelligenceEngine {
       x: projectedCoords.x,
       y: projectedCoords.y,
       insideVenueBounds: projectedCoords.insideVenueBounds,
+      geoConfigured: projectedCoords.geoConfigured,
       accuracyMeters: update.accuracyMeters,
       timestamp: update.timestamp,
       source: update.source,

@@ -37,12 +37,12 @@ export class LocationIngestionService {
         : {};
 
     // Never trust client-supplied attendeeId or source; bind them to the server session.
+    // Do not silently repair missing or malformed timestamps.
     const candidate = {
       ...base,
       attendeeId: session.attendeeId,
       eventId: session.eventId,
       source: 'live',
-      timestamp: typeof base.timestamp === 'string' ? base.timestamp : new Date().toISOString(),
     };
 
     const validation = validateLocationUpdate(candidate, {

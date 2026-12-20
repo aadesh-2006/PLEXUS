@@ -3,8 +3,10 @@ import {
   CrowdIntelligenceEngine,
   projectLatLngToVenue,
   projectVenueToLatLng,
+  validateGeoOrigin,
   validateLocationUpdate,
   WINTER_FESTIVAL_VENUE,
+  type VenueGraph,
 } from '../index.js';
 
 describe('validateLocationUpdate', () => {
@@ -66,7 +68,42 @@ describe('geoProjection', () => {
 
   it('marks coordinates far from the venue as outsideVenueBounds', () => {
     const projected = projectLatLngToVenue(WINTER_FESTIVAL_VENUE, 19.076, 72.8777);
+    expect(projected.geoConfigured).toBe(true);
     expect(projected.insideVenueBounds).toBe(false);
+  });
+
+  it('produces different projections for different configured venue origins', () => {
+    const londonVenue: VenueGraph = {
+      ...WINTER_FESTIVAL_VENUE,
+      id: 'london-venue',
+      geoOrigin: { latitude: 51.5074, longitude: -0.1278 },
+    };
+
+    const testLat = 51.5065;
+    const testLng = -0.126;
+
+    const projLondon = projectLatLngToVenue(londonVenue, testLat, testLng);
+    const projWinter = projectLatLngToVenue(WINTER_FESTIVAL_VENUE, testLat, testLng);
+
+    expect(projLondon.geoConfigured).toBe(true);
+    expect(projLondon.insideVenueBounds).toBe(true);
+    expect(projWinter.geoConfigured).toBe(true);
+    expect(projWinter.insideVenueBounds).toBe(false);
+    expect(projLondon.x).not.toBe(projWinter.x);
+  });
+
+  it('handles missing geoOrigin explicitly without falling back to Ottawa', () => {
+    const unconfiguredVenue: VenueGraph = {
+      ...WINTER_FESTIVAL_VENUE,
+      id: 'no-origin-venue',
+      geoOrigin: undefined,
+    };
+
+    const proj = projectLatLngToVenue(unconfiguredVenue, 45.4215, -75.6972);
+    expect(proj.geoConfigured).toBe(false);
+    expect(proj.insideVenueBounds).toBe(false);
+    expect(() => projectVenueToLatLng(unconfiguredVenue, 100, 100)).toThrow();
+    expect(validateGeoOrigin({ latitude: 95, longitude: 0 }).valid).toBe(false);
   });
 });
 

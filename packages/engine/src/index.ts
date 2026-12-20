@@ -11,7 +11,12 @@ export {
   type LocationValidationOptions,
   type LocationValidationResult,
 } from './location/validation.js';
-export { projectLatLngToVenue, projectVenueToLatLng } from './location/geoProjection.js';
+export {
+  projectLatLngToVenue,
+  projectVenueToLatLng,
+  validateGeoOrigin,
+  type GeoOriginValidationResult,
+} from './location/geoProjection.js';
 export { SeededRng } from './simulation/prng.js';
 export {
   classifyDensity,

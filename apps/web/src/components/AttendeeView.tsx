@@ -109,7 +109,11 @@ export function AttendeeView({ venue, stream, liveLocation }: AttendeeViewProps)
                 Accuracy: <strong>±{Math.round(liveLocation.selfLocation.accuracyMeters)} m</strong> ·
                 Venue Bounds:{' '}
                 <strong>
-                  {liveLocation.selfLocation.insideVenueBounds ? 'Inside' : 'Outside (Remote)'}
+                  {!liveLocation.selfLocation.geoConfigured
+                    ? 'Not Configured'
+                    : liveLocation.selfLocation.insideVenueBounds
+                      ? 'Inside'
+                      : 'Outside (Remote)'}
                 </strong>
               </div>
             )}

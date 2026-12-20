@@ -239,7 +239,13 @@ export function VenueMap({
         )}
       </svg>
 
-      {selfLocation && !selfLocation.insideVenueBounds && (
+      {selfLocation && !selfLocation.geoConfigured && (
+        <div className="remote-gps-note">
+          Live venue mapping is not configured for this venue (no geographic origin).
+        </div>
+      )}
+
+      {selfLocation && selfLocation.geoConfigured && !selfLocation.insideVenueBounds && (
         <div className="remote-gps-note">
           Your live GPS position is outside the demo venue perimeter (remote test mode).
         </div>

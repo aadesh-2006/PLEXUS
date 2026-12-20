@@ -48,4 +48,11 @@ export class SessionService {
     if (!normalized) return null;
     return this.sessionsByToken.get(normalized) ?? null;
   }
+
+  public revokeSession(token: string | undefined | null): boolean {
+    if (!token) return false;
+    const normalized = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
+    if (!normalized) return false;
+    return this.sessionsByToken.delete(normalized);
+  }
 }
