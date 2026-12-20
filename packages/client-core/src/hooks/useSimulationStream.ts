@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OperatingMode, SimulationSnapshot } from '@plexus/engine';
 
-export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting';
+export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'unconfigured';
+
+export interface SimulationStreamOptions {
+  apiBaseUrl?: string;
+  wsUrl?: string;
+  configError?: string | null;
+}
 
 export interface SimulationStreamState {
   connectionStatus: ConnectionStatus;
@@ -15,8 +21,10 @@ export interface SimulationStreamState {
   updatePopulation: (population: number) => Promise<void>;
 }
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://127.0.0.1:3001';
-const WS_URL = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://127.0.0.1:3001/ws';
+const DEFAULT_API_BASE =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://127.0.0.1:3001';
+const DEFAULT_WS_URL =
+  (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://127.0.0.1:3001/ws';
 
 interface SnapshotEnvelope {
   type: 'snapshot';
@@ -26,13 +34,21 @@ interface SnapshotEnvelope {
   snapshot: SimulationSnapshot;
 }
 
-export function useSimulationStream(): SimulationStreamState {
-  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
+export function useSimulationStream(
+  options: SimulationStreamOptions = {},
+): SimulationStreamState {
+  const apiBase = options.apiBaseUrl ?? DEFAULT_API_BASE;
+  const wsUrl = options.wsUrl ?? DEFAULT_WS_URL;
+  const configError = options.configError ?? null;
+
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
+    configError ? 'unconfigured' : 'connecting',
+  );
   const [mode, setModeState] = useState<OperatingMode>('simulation');
   const [running, setRunning] = useState(false);
   const [population, setPopulation] = useState(350);
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(configError);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -40,13 +56,19 @@ export function useSimulationStream(): SimulationStreamState {
   const unmountedRef = useRef(false);
 
   useEffect(() => {
+    if (configError || !wsUrl) {
+      setConnectionStatus('unconfigured');
+      setError(configError ?? 'WebSocket URL is not configured.');
+      return;
+    }
+
     unmountedRef.current = false;
 
     const connect = () => {
       if (unmountedRef.current) return;
       setConnectionStatus(attemptRef.current === 0 ? 'connecting' : 'reconnecting');
 
-      const ws = new WebSocket(WS_URL);
+      const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -102,42 +124,50 @@ export function useSimulationStream(): SimulationStreamState {
         wsRef.current.close();
       }
     };
-  }, []);
+  }, [wsUrl, configError]);
 
-  const postAction = useCallback(async (path: string, body?: object) => {
-    try {
-      const response = await fetch(`${API_BASE}${path}`, {
-        method: 'POST',
-        headers: body ? { 'Content-Type': 'application/json' } : undefined,
-        body: body ? JSON.stringify(body) : undefined,
-      });
-
-      const payload = (await response.json()) as {
-        mode?: OperatingMode;
-        running?: boolean;
-        population?: number;
-        snapshot?: SimulationSnapshot;
-        error?: string;
-      };
-
-      if (!response.ok) {
-        setError(payload.error ?? 'Request failed.');
+  const postAction = useCallback(
+    async (path: string, body?: object) => {
+      if (configError || !apiBase) {
+        setError(configError ?? 'API endpoint is not configured.');
         return;
       }
 
-      if (payload.mode) setModeState(payload.mode);
-      if (payload.snapshot) {
-        setRunning(Boolean(payload.running));
-        if (typeof payload.population === 'number') {
-          setPopulation(payload.population);
+      try {
+        const response = await fetch(`${apiBase}${path}`, {
+          method: 'POST',
+          headers: body ? { 'Content-Type': 'application/json' } : undefined,
+          body: body ? JSON.stringify(body) : undefined,
+        });
+
+        const payload = (await response.json()) as {
+          mode?: OperatingMode;
+          running?: boolean;
+          population?: number;
+          snapshot?: SimulationSnapshot;
+          error?: string;
+        };
+
+        if (!response.ok) {
+          setError(payload.error ?? 'Request failed.');
+          return;
         }
-        setSnapshot(payload.snapshot);
+
+        if (payload.mode) setModeState(payload.mode);
+        if (payload.snapshot) {
+          setRunning(Boolean(payload.running));
+          if (typeof payload.population === 'number') {
+            setPopulation(payload.population);
+          }
+          setSnapshot(payload.snapshot);
+        }
+        setError(null);
+      } catch {
+        setError('Unable to reach PLEXUS server.');
       }
-      setError(null);
-    } catch {
-      setError('Unable to reach PLEXUS server.');
-    }
-  }, []);
+    },
+    [apiBase, configError],
+  );
 
   const setMode = useCallback(
     async (nextMode: OperatingMode) => {

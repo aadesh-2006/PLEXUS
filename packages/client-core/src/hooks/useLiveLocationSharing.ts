@@ -6,9 +6,17 @@ import {
   type GeolocationLike,
   type LocationSharingSnapshot,
   type SharingStatus,
-} from './locationSharingController';
+} from './locationSharingController.js';
+import type { LocationProvider } from '../location/locationProvider.js';
 
 export { mapGeolocationError, type GeolocationLike, type SharingStatus };
+
+export interface LiveLocationOptions {
+  apiBaseUrl?: string;
+  locationProvider?: LocationProvider;
+  /** @deprecated Prefer locationProvider. */
+  geolocationOverride?: GeolocationLike | null;
+}
 
 export interface LiveLocationState {
   status: SharingStatus;
@@ -20,11 +28,12 @@ export interface LiveLocationState {
   stopSharing: () => Promise<void>;
 }
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://127.0.0.1:3001';
+const DEFAULT_BROWSER_API =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://127.0.0.1:3001';
 
 export function useLiveLocationSharing(
   eventId: string,
-  geolocationOverride?: GeolocationLike | null,
+  options: LiveLocationOptions = {},
 ): LiveLocationState {
   const [snapshot, setSnapshot] = useState<LocationSharingSnapshot>({
     status: 'idle',
@@ -37,17 +46,11 @@ export function useLiveLocationSharing(
   const controllerRef = useRef<LocationSharingController | null>(null);
 
   if (!controllerRef.current) {
-    const geo: GeolocationLike | null =
-      geolocationOverride !== undefined
-        ? geolocationOverride
-        : typeof navigator !== 'undefined' && 'geolocation' in navigator
-          ? navigator.geolocation
-          : null;
-
     controllerRef.current = new LocationSharingController({
       eventId,
-      apiBase: API_BASE,
-      geolocation: geo,
+      apiBase: options.apiBaseUrl ?? DEFAULT_BROWSER_API,
+      locationProvider: options.locationProvider,
+      geolocation: options.geolocationOverride,
       onChange: setSnapshot,
     });
   }

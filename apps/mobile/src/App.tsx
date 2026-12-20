@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
+  createBrowserLocationProvider,
+  resolveNetworkConfig,
   useLiveLocationSharing,
   useSimulationStream,
   VenueMap,
 } from '@plexus/client-core';
 import { WINTER_FESTIVAL_VENUE, type FacilityCategory } from '@plexus/engine';
+import { createCapacitorLocationProvider } from './adapters/capacitorLocationProvider';
 
 export type MobileTab = 'map' | 'facilities' | 'sharing' | 'connect';
 
@@ -28,8 +32,34 @@ export function App() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>('stage-aurora');
   const [categoryFilter, setCategoryFilter] = useState<'all' | FacilityCategory>('all');
 
-  const stream = useSimulationStream();
-  const liveLocation = useLiveLocationSharing(WINTER_FESTIVAL_VENUE.id);
+  const isNative = useMemo(() => Capacitor.isNativePlatform(), []);
+
+  const network = useMemo(
+    () =>
+      resolveNetworkConfig({
+        isNative,
+        isProduction: import.meta.env.PROD,
+        apiBaseUrl: import.meta.env.VITE_API_BASE_URL as string | undefined,
+        wsUrl: import.meta.env.VITE_WS_URL as string | undefined,
+      }),
+    [isNative],
+  );
+
+  const locationProvider = useMemo(
+    () => (isNative ? createCapacitorLocationProvider() : createBrowserLocationProvider()),
+    [isNative],
+  );
+
+  const stream = useSimulationStream(
+    network.ok
+      ? { apiBaseUrl: network.apiBaseUrl, wsUrl: network.wsUrl }
+      : { apiBaseUrl: '', wsUrl: '', configError: network.error },
+  );
+
+  const liveLocation = useLiveLocationSharing(WINTER_FESTIVAL_VENUE.id, {
+    apiBaseUrl: network.ok ? network.apiBaseUrl : '',
+    locationProvider,
+  });
 
   const filteredFacilities = useMemo(() => {
     if (categoryFilter === 'all') return WINTER_FESTIVAL_VENUE.facilities;
@@ -189,9 +219,9 @@ export function App() {
               </div>
 
               <p className="card-desc">
-                Opt-in and active only while the app is open in the foreground. Your precise
-                location is never exposed to organizers or unrelated attendees. Browser/device GPS
-                may be unreliable indoors.
+                Sharing is active only while the app is open in the foreground. Your precise
+                location is never exposed to organizers or unrelated attendees. Device GPS may be
+                unreliable indoors.
               </p>
 
               <div className="sharing-buttons">
@@ -199,6 +229,7 @@ export function App() {
                   <button
                     type="button"
                     className="btn-mobile btn-primary"
+                    disabled={!network.ok}
                     onClick={() => void liveLocation.startSharing()}
                   >
                     Share My Location
@@ -244,6 +275,7 @@ export function App() {
                 <button
                   type="button"
                   className={`btn-mobile ${stream.mode === 'simulation' ? 'btn-primary' : 'btn-secondary'}`}
+                  disabled={!network.ok}
                   onClick={() => void stream.setMode('simulation')}
                 >
                   Simulation
@@ -251,6 +283,7 @@ export function App() {
                 <button
                   type="button"
                   className={`btn-mobile ${stream.mode === 'live' ? 'btn-primary' : 'btn-secondary'}`}
+                  disabled={!network.ok}
                   onClick={() => void stream.setMode('live')}
                 >
                   Live

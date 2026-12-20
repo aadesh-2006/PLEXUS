@@ -1,4 +1,13 @@
 import type { ProjectedAttendeeLocation } from '@plexus/engine';
+import {
+  createBrowserLocationProvider,
+  mapBrowserGeolocationError,
+  type GeolocationLike,
+  type LocationProvider,
+  type LocationProviderError,
+  type LocationSample,
+  type LocationWatchHandle,
+} from '../location/locationProvider.js';
 
 export type SharingStatus =
   | 'idle'
@@ -8,14 +17,7 @@ export type SharingStatus =
   | 'unavailable'
   | 'error';
 
-export interface GeolocationLike {
-  watchPosition: (
-    success: (pos: GeolocationPosition) => void,
-    error?: (err: GeolocationPositionError) => void,
-    options?: PositionOptions,
-  ) => number;
-  clearWatch: (watchId: number) => void;
-}
+export type { GeolocationLike };
 
 export interface LocationSharingSnapshot {
   status: SharingStatus;
@@ -28,7 +30,9 @@ export interface LocationSharingSnapshot {
 export interface ControllerDeps {
   eventId: string;
   apiBase: string;
-  geolocation: GeolocationLike | null;
+  locationProvider?: LocationProvider;
+  /** @deprecated Prefer locationProvider; retained for browser compatibility. */
+  geolocation?: GeolocationLike | null;
   fetchFn?: typeof fetch;
   nowFn?: () => number;
   minSendIntervalMs?: number;
@@ -39,40 +43,23 @@ export function mapGeolocationError(err: Pick<GeolocationPositionError, 'code' |
   status: SharingStatus;
   message: string;
 } {
-  if (err.code === 1) {
-    return {
-      status: 'denied',
-      message: 'Location permission was denied. Enable browser location access to share.',
-    };
-  }
-  if (err.code === 2) {
-    return {
-      status: 'error',
-      message: 'Location is currently unavailable from your device.',
-    };
-  }
-  if (err.code === 3) {
-    return {
-      status: 'error',
-      message: 'Location request timed out. Try again in an open area.',
-    };
-  }
+  const mapped = mapBrowserGeolocationError(err);
   return {
-    status: 'error',
-    message: err.message || 'Unable to read device location.',
+    status: mapped.code === 'permission_denied' ? 'denied' : 'error',
+    message: mapped.message,
   };
 }
 
 export class LocationSharingController {
   private readonly eventId: string;
   private readonly apiBase: string;
-  private readonly geo: GeolocationLike | null;
+  private readonly provider: LocationProvider;
   private readonly fetchFn: typeof fetch;
   private readonly nowFn: () => number;
   private readonly minSendIntervalMs: number;
   private readonly onChange: (snapshot: LocationSharingSnapshot) => void;
 
-  private watchId: number | null = null;
+  private watchHandle: LocationWatchHandle | null = null;
   private sessionToken: string | null = null;
   private lastSentAt = 0;
   private generation = 0;
@@ -89,7 +76,8 @@ export class LocationSharingController {
   constructor(deps: ControllerDeps) {
     this.eventId = deps.eventId;
     this.apiBase = deps.apiBase;
-    this.geo = deps.geolocation;
+    this.provider =
+      deps.locationProvider ?? createBrowserLocationProvider(deps.geolocation);
     this.fetchFn = deps.fetchFn ?? fetch;
     this.nowFn = deps.nowFn ?? (() => Date.now());
     this.minSendIntervalMs = deps.minSendIntervalMs ?? 3000;
@@ -109,10 +97,15 @@ export class LocationSharingController {
     this.onChange(this.getState());
   }
 
-  private clearWatcher(): void {
-    if (this.watchId !== null && this.geo) {
-      this.geo.clearWatch(this.watchId);
-      this.watchId = null;
+  private async stopWatchHandle(): Promise<void> {
+    if (this.watchHandle) {
+      const handle = this.watchHandle;
+      this.watchHandle = null;
+      try {
+        await handle.stop();
+      } catch {
+        // Ignore cleanup errors
+      }
     }
   }
 
@@ -131,7 +124,6 @@ export class LocationSharingController {
   public async stopSharing(): Promise<void> {
     this.generation += 1;
     this.active = false;
-    this.clearWatcher();
 
     const tokenToRevoke = this.sessionToken;
     this.sessionToken = null;
@@ -143,31 +135,32 @@ export class LocationSharingController {
       lastUpdatedAt: null,
     });
 
+    await this.stopWatchHandle();
     await this.revokeToken(tokenToRevoke);
   }
 
   public dispose(): void {
     this.generation += 1;
     this.active = false;
-    this.clearWatcher();
+    void this.stopWatchHandle();
   }
 
   public async startSharing(): Promise<void> {
-    if (!this.geo) {
+    if (!this.apiBase) {
       this.emit({
-        status: 'unavailable',
-        errorMessage: 'Browser geolocation is not supported on this device.',
+        status: 'error',
+        errorMessage: 'API endpoint is not configured for location sharing.',
       });
       return;
     }
 
-    this.clearWatcher();
-    const priorToken = this.sessionToken;
-    this.sessionToken = null;
-
     this.generation += 1;
     const myGeneration = this.generation;
     this.active = true;
+
+    const priorToken = this.sessionToken;
+    this.sessionToken = null;
+
     this.emit({
       status: 'requesting',
       attendeeId: null,
@@ -176,8 +169,54 @@ export class LocationSharingController {
       lastUpdatedAt: null,
     });
 
+    if (this.watchHandle) {
+      await this.stopWatchHandle();
+      if (!this.active || this.generation !== myGeneration) {
+        if (priorToken) await this.revokeToken(priorToken);
+        return;
+      }
+    }
+
     if (priorToken) {
       void this.revokeToken(priorToken);
+    }
+
+    const availResult = this.provider.isAvailable();
+    const available = typeof availResult === 'boolean' ? availResult : await availResult;
+    if (!this.active || this.generation !== myGeneration) return;
+    if (!available) {
+      this.active = false;
+      this.emit({
+        status: 'unavailable',
+        errorMessage: 'Location services are not available on this device.',
+      });
+      return;
+    }
+
+    if (this.provider.ensurePermission) {
+      try {
+        const perm = await this.provider.ensurePermission();
+        if (!this.active || this.generation !== myGeneration) return;
+        if (perm === 'denied') {
+          this.active = false;
+          this.emit({
+            status: 'denied',
+            attendeeId: null,
+            selfLocation: null,
+            lastUpdatedAt: null,
+            errorMessage: 'Location permission was denied. Enable location access to share.',
+          });
+          return;
+        }
+      } catch {
+        if (!this.active || this.generation !== myGeneration) return;
+        this.active = false;
+        this.emit({
+          status: 'error',
+          errorMessage: 'Unable to verify location permission.',
+        });
+        return;
+      }
     }
 
     let token: string;
@@ -222,23 +261,39 @@ export class LocationSharingController {
 
     this.lastSentAt = 0;
 
-    this.watchId = this.geo.watchPosition(
-      (pos) => {
-        void this.handlePosition(pos, token, myGeneration);
-      },
-      (err) => {
-        void this.handleError(err, token, myGeneration);
-      },
-      {
-        enableHighAccuracy: true,
-        maximumAge: 5000,
-        timeout: 10000,
-      },
-    );
+    try {
+      const handle = await this.provider.startWatch(
+        (sample) => {
+          void this.handleSample(sample, token, myGeneration);
+        },
+        (err) => {
+          void this.handleProviderError(err, token, myGeneration);
+        },
+      );
+
+      // Critical async guard: if stopSharing() or a new startSharing() happened
+      // while startWatch() was awaiting native plugin registration, stop immediately.
+      if (!this.active || this.generation !== myGeneration) {
+        await handle.stop();
+        return;
+      }
+
+      this.watchHandle = handle;
+    } catch (err) {
+      if (!this.active || this.generation !== myGeneration) return;
+      this.active = false;
+      this.sessionToken = null;
+      this.emit({
+        status: 'error',
+        attendeeId: null,
+        errorMessage: err instanceof Error ? err.message : 'Failed to start location watcher.',
+      });
+      await this.revokeToken(token);
+    }
   }
 
-  private async handlePosition(
-    pos: GeolocationPosition,
+  private async handleSample(
+    sample: LocationSample,
     token: string,
     myGeneration: number,
   ): Promise<void> {
@@ -253,16 +308,12 @@ export class LocationSharingController {
     this.lastSentAt = now;
 
     const payload = {
-      latitude: pos.coords.latitude,
-      longitude: pos.coords.longitude,
-      accuracyMeters: Math.max(1, pos.coords.accuracy || 15),
-      timestamp: new Date(pos.timestamp || now).toISOString(),
-      ...(pos.coords.heading !== null && !Number.isNaN(pos.coords.heading)
-        ? { heading: pos.coords.heading }
-        : {}),
-      ...(pos.coords.speed !== null && !Number.isNaN(pos.coords.speed)
-        ? { speedMps: pos.coords.speed }
-        : {}),
+      latitude: sample.latitude,
+      longitude: sample.longitude,
+      accuracyMeters: Math.max(1, sample.accuracyMeters || 15),
+      timestamp: new Date(sample.timestampMs || now).toISOString(),
+      ...(sample.heading !== undefined ? { heading: sample.heading } : {}),
+      ...(sample.speedMps !== undefined ? { speedMps: sample.speedMps } : {}),
     };
 
     try {
@@ -311,8 +362,8 @@ export class LocationSharingController {
     }
   }
 
-  private async handleError(
-    err: GeolocationPositionError,
+  private async handleProviderError(
+    err: LocationProviderError,
     token: string,
     myGeneration: number,
   ): Promise<void> {
@@ -320,28 +371,25 @@ export class LocationSharingController {
       return;
     }
 
-    const mapped = mapGeolocationError(err);
-    if (mapped.status === 'denied') {
-      // Invalidate this generation so stale callbacks cannot update state,
-      // clear local session identity, stop watcher, and revoke the server token.
+    if (err.code === 'permission_denied') {
       this.generation += 1;
       this.active = false;
-      this.clearWatcher();
       this.sessionToken = null;
       this.emit({
         status: 'denied',
         attendeeId: null,
         selfLocation: null,
         lastUpdatedAt: null,
-        errorMessage: mapped.message,
+        errorMessage: err.message,
       });
+      await this.stopWatchHandle();
       await this.revokeToken(token);
       return;
     }
 
     this.emit({
-      status: mapped.status,
-      errorMessage: mapped.message,
+      status: err.code === 'unavailable' ? 'unavailable' : 'error',
+      errorMessage: err.message,
     });
   }
 }
