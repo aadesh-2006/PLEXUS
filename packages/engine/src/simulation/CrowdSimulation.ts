@@ -53,7 +53,7 @@ export class CrowdSimulation {
   private readonly tickIntervalMs: number;
   private readonly nodeById = new Map<string, VenueNode>();
   private readonly edgeById = new Map<string, VenueEdge>();
-  private readonly closedEdges = new Set<string>();
+  private readonly edgeOpenOverrides = new Map<string, boolean>();
   private readonly entranceNodeIds: string[] = [];
   private readonly exitNodeIds: string[] = [];
   private readonly stageNodeIds: string[] = [];
@@ -100,23 +100,28 @@ export class CrowdSimulation {
     for (const edge of this.venue.edges) {
       this.edgeById.set(edge.id, edge);
       this.edgeOccupancy[edge.id] = 0;
-      if (!edge.isOpen) {
-        this.closedEdges.add(edge.id);
-      }
     }
   }
 
   private isEdgeOpen(edge: VenueEdge): boolean {
-    return edge.isOpen && !this.closedEdges.has(edge.id);
+    return this.edgeOpenOverrides.get(edge.id) ?? edge.isOpen;
   }
 
+  public isEdgeCurrentlyOpen(edgeId: string): boolean {
+    const edge = this.edgeById.get(edgeId);
+    if (!edge) return false;
+    return this.isEdgeOpen(edge);
+  }
+
+  /**
+   * Dynamically opens or closes an edge without mutating the source VenueGraph fixture.
+   * Agents that have not yet departed onto a newly closed edge (edgeProgress === 0)
+   * re-route immediately; agents already in transit (edgeProgress > 0) finish clearing
+   * the edge to its target node before re-routing (never teleported).
+   */
   public setEdgeOpen(edgeId: string, isOpen: boolean): void {
     if (!this.edgeById.has(edgeId)) return;
-    if (isOpen) {
-      this.closedEdges.delete(edgeId);
-    } else {
-      this.closedEdges.add(edgeId);
-    }
+    this.edgeOpenOverrides.set(edgeId, isOpen);
   }
 
   public getTick(): number {
@@ -139,6 +144,7 @@ export class CrowdSimulation {
       this.seed = options.seed;
     }
     this.tick = 0;
+    this.edgeOpenOverrides.clear();
     this.rng = new SeededRng(this.seed);
     this.initializeAgents();
     this.recomputeMetrics();

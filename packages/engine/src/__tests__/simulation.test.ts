@@ -147,4 +147,93 @@ describe('CrowdSimulation', () => {
     expect(resizedSnap.totalAgents).toBe(420);
     expect(resizedSnap.agents.length).toBe(420);
   });
+
+  it('supports reopening initially closed edges and closing initially open edges dynamically', () => {
+    const venue: VenueGraph = {
+      id: 'dynamic-edge-test',
+      name: 'Dynamic Edge Test Venue',
+      description: 'Two-node graph with one initially closed edge and one initially open edge.',
+      bounds: { widthMeters: 200, heightMeters: 100 },
+      nodes: [
+        { id: 'n1', name: 'Entrance', type: 'entrance', position: { x: 20, y: 50 }, capacity: 100 },
+        { id: 'n2', name: 'Stage', type: 'stage', position: { x: 180, y: 50 }, capacity: 100 },
+      ],
+      edges: [
+        {
+          id: 'edge-initially-closed',
+          fromNodeId: 'n1',
+          toNodeId: 'n2',
+          distanceMeters: 100,
+          widthMeters: 6,
+          bidirectional: true,
+          isOpen: false,
+        },
+        {
+          id: 'edge-initially-open',
+          fromNodeId: 'n1',
+          toNodeId: 'n2',
+          distanceMeters: 140,
+          widthMeters: 6,
+          bidirectional: true,
+          isOpen: true,
+        },
+      ],
+      facilities: [],
+    };
+
+    const sim = new CrowdSimulation(venue, {
+      population: 30,
+      seed: 101,
+      tickIntervalMs: 1000,
+    });
+
+    // 1. Initially closed edge is not traversed; fixture stays immutable
+    for (let t = 0; t < 20; t++) {
+      const snap = sim.step();
+      expect(snap.edgeOccupancy?.['edge-initially-closed'] ?? 0).toBe(0);
+    }
+    expect(venue.edges[0]?.isOpen).toBe(false);
+    expect(sim.isEdgeCurrentlyOpen('edge-initially-closed')).toBe(false);
+
+    // 2. Reopen initially closed edge -> becomes traversable (shorter than 140m edge)
+    sim.setEdgeOpen('edge-initially-closed', true);
+    expect(sim.isEdgeCurrentlyOpen('edge-initially-closed')).toBe(true);
+    expect(venue.edges[0]?.isOpen).toBe(false);
+
+    let sawReopenedEdgeUsed = false;
+    for (let t = 0; t < 120; t++) {
+      const snap = sim.step();
+      if ((snap.edgeOccupancy?.['edge-initially-closed'] ?? 0) > 0) {
+        sawReopenedEdgeUsed = true;
+        break;
+      }
+    }
+    expect(sawReopenedEdgeUsed).toBe(true);
+
+    // 3. Close both edges -> pathfinding cannot select closed edges; in-transit agents clear without teleporting
+    sim.setEdgeOpen('edge-initially-closed', false);
+    sim.setEdgeOpen('edge-initially-open', false);
+    expect(sim.isEdgeCurrentlyOpen('edge-initially-closed')).toBe(false);
+    expect(sim.isEdgeCurrentlyOpen('edge-initially-open')).toBe(false);
+
+    // After enough ticks for any mid-edge agents to clear (140m at >=1.3 m/s <= 110 ticks), both edges have 0 occupancy
+    for (let t = 0; t < 120; t++) {
+      sim.step();
+    }
+    const isolatedSnap = sim.step();
+    expect(isolatedSnap.edgeOccupancy?.['edge-initially-closed'] ?? 0).toBe(0);
+    expect(isolatedSnap.edgeOccupancy?.['edge-initially-open'] ?? 0).toBe(0);
+
+    // 4. Reopen edge-initially-open -> reachability is restored and agents traverse it again
+    sim.setEdgeOpen('edge-initially-open', true);
+    let restoredTraffic = false;
+    for (let t = 0; t < 60; t++) {
+      const snap = sim.step();
+      if ((snap.edgeOccupancy?.['edge-initially-open'] ?? 0) > 0) {
+        restoredTraffic = true;
+        break;
+      }
+    }
+    expect(restoredTraffic).toBe(true);
+  });
 });
