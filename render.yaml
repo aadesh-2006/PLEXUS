@@ -1,0 +1,53 @@
+services:
+  - type: web
+    name: plexus-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build --workspace=@plexus/engine && npm run build --workspace=@plexus/server
+    startCommand: npm run start --workspace=@plexus/server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: LOG_LEVEL
+        value: "info"
+      - key: CORS_ORIGIN
+        sync: false
+
+  - type: web
+    name: plexus-organizer
+    runtime: static
+    buildCommand: npm ci && npm run build --workspace=@plexus/engine && npm run build --workspace=@plexus/client-core && npm run build --workspace=@plexus/web
+    staticPublishPath: apps/web/dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_WS_URL
+        sync: false
+      - key: VITE_ATTENDEE_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  - type: web
+    name: plexus-attendee
+    runtime: static
+    buildCommand: npm ci && npm run build --workspace=@plexus/engine && npm run build --workspace=@plexus/client-core && npm run build --workspace=@plexus/mobile
+    staticPublishPath: apps/mobile/dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_WS_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

@@ -16,7 +16,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
 
   return {
     port: Number.isNaN(parsedPort) ? 3001 : parsedPort,
-    host: env.HOST ?? '127.0.0.1',
+    host: env.HOST ?? (env.RENDER ? '0.0.0.0' : '127.0.0.1'),
     logLevel: env.LOG_LEVEL ?? 'info',
     corsOrigin:
       env.CORS_ORIGIN ??
