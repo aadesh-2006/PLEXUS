@@ -8,10 +8,10 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "concurrently -n engine,server,web -c cyan,green,blue \"npm run dev --workspace=@plexus/engine\" \"npm run dev --workspace=@plexus/server\" \"npm run dev --workspace=@plexus/web\"",
-    "build": "npm run build --workspace=@plexus/engine && npm run build --workspace=@plexus/server && npm run build --workspace=@plexus/web",
-    "typecheck": "npm run typecheck --workspace=@plexus/engine && npm run typecheck --workspace=@plexus/server && npm run typecheck --workspace=@plexus/web",
-    "test": "npm run test --workspace=@plexus/engine && npm run test --workspace=@plexus/server && npm run test --workspace=@plexus/web"
+    "dev": "concurrently -n engine,client-core,server,web -c cyan,magenta,green,blue \"npm run dev --workspace=@plexus/engine\" \"npm run dev --workspace=@plexus/client-core\" \"npm run dev --workspace=@plexus/server\" \"npm run dev --workspace=@plexus/web\"",
+    "build": "npm run build --workspace=@plexus/engine && npm run build --workspace=@plexus/client-core && npm run build --workspace=@plexus/server && npm run build --workspace=@plexus/web && npm run build --workspace=@plexus/mobile",
+    "typecheck": "npm run typecheck --workspace=@plexus/engine && npm run typecheck --workspace=@plexus/client-core && npm run typecheck --workspace=@plexus/server && npm run typecheck --workspace=@plexus/web && npm run typecheck --workspace=@plexus/mobile",
+    "test": "npm run test --workspace=@plexus/engine && npm run test --workspace=@plexus/client-core && npm run test --workspace=@plexus/server && npm run test --workspace=@plexus/web && npm run test --workspace=@plexus/mobile"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

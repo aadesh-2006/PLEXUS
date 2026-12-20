@@ -1,16 +1,9 @@
-import { useState } from 'react';
+import { useSimulationStream } from '@plexus/client-core';
 import { WINTER_FESTIVAL_VENUE } from '@plexus/engine';
-import { AttendeeView } from './components/AttendeeView';
 import { OrganizerView } from './components/OrganizerView';
-import { useLiveLocationSharing } from './hooks/useLiveLocationSharing';
-import { useSimulationStream } from './hooks/useSimulationStream';
-
-type ExperienceMode = 'organizer' | 'attendee';
 
 export function App() {
-  const [experience, setExperience] = useState<ExperienceMode>('organizer');
   const stream = useSimulationStream();
-  const liveLocation = useLiveLocationSharing(WINTER_FESTIVAL_VENUE.id);
 
   return (
     <div className="app-shell">
@@ -20,8 +13,8 @@ export function App() {
             PX
           </div>
           <div>
-            <h1 className="brand-title">PLEXUS</h1>
-            <p className="brand-subtitle">{WINTER_FESTIVAL_VENUE.name}</p>
+            <h1 className="brand-title">PLEXUS Organizer</h1>
+            <p className="brand-subtitle">{WINTER_FESTIVAL_VENUE.name} · Command Centre</p>
           </div>
         </div>
 
@@ -53,25 +46,6 @@ export function App() {
               Live
             </button>
           </div>
-
-          <nav className="mode-nav" aria-label="Experience switcher">
-            <button
-              type="button"
-              className={`mode-button ${experience === 'organizer' ? 'active' : ''}`}
-              onClick={() => setExperience('organizer')}
-              aria-pressed={experience === 'organizer'}
-            >
-              Organizer
-            </button>
-            <button
-              type="button"
-              className={`mode-button ${experience === 'attendee' ? 'active' : ''}`}
-              onClick={() => setExperience('attendee')}
-              aria-pressed={experience === 'attendee'}
-            >
-              Attendee
-            </button>
-          </nav>
         </div>
       </header>
 
@@ -97,15 +71,7 @@ export function App() {
           </div>
         )}
 
-        {experience === 'organizer' ? (
-          <OrganizerView venue={WINTER_FESTIVAL_VENUE} stream={stream} />
-        ) : (
-          <AttendeeView
-            venue={WINTER_FESTIVAL_VENUE}
-            stream={stream}
-            liveLocation={liveLocation}
-          />
-        )}
+        <OrganizerView venue={WINTER_FESTIVAL_VENUE} stream={stream} />
       </main>
     </div>
   );

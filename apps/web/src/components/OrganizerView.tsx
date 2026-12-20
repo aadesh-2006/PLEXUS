@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { VenueMap, type SimulationStreamState } from '@plexus/client-core';
 import type { VenueGraph } from '@plexus/engine';
-import type { SimulationStreamState } from '../hooks/useSimulationStream';
-import { VenueMap } from './VenueMap';
 
 interface OrganizerViewProps {
   venue: VenueGraph;

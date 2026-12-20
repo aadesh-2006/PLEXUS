@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@plexus/client-core": "*",
     "@plexus/engine": "*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
