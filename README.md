@@ -28,8 +28,10 @@ PLEXUS/
 ```
 
 - **`@plexus/engine`**: Pure TypeScript package independent of React, Fastify, and browser APIs.
+- **`@plexus/client-core`**: Shared React/TS map, WebSocket stream, and location-sharing controller.
 - **`@plexus/server`**: Fastify API server (`GET /health`) and WebSocket endpoint (`ws://.../ws`) for real-time updates and scenario persistence.
-- **`@plexus/web`**: React + Vite application shell providing Organizer and Attendee views.
+- **`@plexus/web`**: Desktop Organizer Command Centre (`http://127.0.0.1:5173`).
+- **`@plexus/mobile`**: Mobile-first Attendee web experience (`http://127.0.0.1:5174`, also Capacitor-ready).
 
 ---
 
@@ -73,8 +75,9 @@ PLEXUS/
 
 ---
 
-## Endpoints (Phase 0)
+## Endpoints (Local Demo)
 
-- **Web App**: `http://127.0.0.1:5173`
+- **Organizer Command Centre**: `http://127.0.0.1:5173`
+- **Attendee Web Experience**: `http://127.0.0.1:5174`
 - **Server Health**: `GET http://127.0.0.1:3001/health`
-- **WebSocket**: `ws://127.0.0.1:3001/ws` (sends `connected` on open; responds to `{"type":"ping"}` with `{"type":"pong"}`)
+- **WebSocket**: `ws://127.0.0.1:3001/ws`

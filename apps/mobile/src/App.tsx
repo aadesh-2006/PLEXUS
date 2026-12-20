@@ -113,9 +113,25 @@ export function App() {
       </header>
 
       <main className="mobile-main">
+        <div
+          className={`mobile-source-banner mode-${stream.mode}`}
+          role="status"
+          aria-label="Active data source"
+        >
+          {stream.mode === 'live'
+            ? 'LIVE MODE — Opt-in real browser location'
+            : 'SIMULATION MODE — Synthetic crowd data (not real attendees)'}
+        </div>
+
         {stream.error && (
           <div className="mobile-alert" role="alert">
             {stream.error}
+          </div>
+        )}
+
+        {!stream.snapshot && !stream.error && (
+          <div className="mobile-loading" role="status">
+            Connecting to venue stream...
           </div>
         )}
 

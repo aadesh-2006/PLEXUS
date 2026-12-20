@@ -35,6 +35,41 @@ body {
   background-color: var(--bg-canvas);
 }
 
+@media (min-width: 560px) {
+  .mobile-shell {
+    border-left: 1px solid var(--border-subtle);
+    border-right: 1px solid var(--border-subtle);
+  }
+}
+
+.mobile-source-banner {
+  padding: 0.45rem 0.7rem;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.mobile-source-banner.mode-simulation {
+  background-color: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  color: #fde68a;
+}
+
+.mobile-source-banner.mode-live {
+  background-color: rgba(45, 212, 191, 0.1);
+  border: 1px solid rgba(45, 212, 191, 0.3);
+  color: #99f6e4;
+}
+
+.mobile-loading {
+  padding: 0.45rem 0.7rem;
+  border-radius: 6px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
 .mobile-header {
   display: flex;
   align-items: center;

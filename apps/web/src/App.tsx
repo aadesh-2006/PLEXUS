@@ -2,6 +2,9 @@ import { useSimulationStream } from '@plexus/client-core';
 import { WINTER_FESTIVAL_VENUE } from '@plexus/engine';
 import { OrganizerView } from './components/OrganizerView';
 
+const ATTENDEE_URL =
+  (import.meta.env.VITE_ATTENDEE_URL as string | undefined) ?? 'http://127.0.0.1:5174';
+
 export function App() {
   const stream = useSimulationStream();
 
@@ -46,6 +49,15 @@ export function App() {
               Live
             </button>
           </div>
+
+          <a
+            className="attendee-link"
+            href={ATTENDEE_URL}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Attendee App ↗
+          </a>
         </div>
       </header>
 

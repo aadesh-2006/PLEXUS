@@ -155,6 +155,11 @@ export function OrganizerView({ venue, stream }: OrganizerViewProps) {
 
       <div className="workspace-grid">
         <section className="map-panel" aria-label="Interactive venue map">
+          {!snapshot && (
+            <div className="loading-banner" role="status">
+              Connecting to crowd telemetry stream...
+            </div>
+          )}
           <VenueMap
             venue={venue}
             snapshot={snapshot}
