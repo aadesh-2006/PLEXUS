@@ -13,6 +13,7 @@ export {
 export {
   LocationSharingController,
   mapGeolocationError,
+  type CleanupErrorInfo,
   type ControllerDeps,
   type GeolocationLike,
   type LocationSharingSnapshot,

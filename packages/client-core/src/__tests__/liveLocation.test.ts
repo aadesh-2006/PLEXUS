@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   LocationSharingController,
   mapGeolocationError,
+  type CleanupErrorInfo,
   type GeolocationLike,
+  type LocationProvider,
+  type LocationSample,
   type LocationSharingSnapshot,
-} from '../hooks/locationSharingController';
+} from '../index.js';
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
@@ -240,5 +243,186 @@ describe('LocationSharingController consent & session lifecycle', () => {
     expect(controller.getSessionToken()).toBe('tok_new');
     expect(controller.getState().attendeeId).toBe('att_new');
     expect(stopCalls).toEqual(['Bearer tok_old']);
+  });
+
+  it('disposes active sharing by stopping watcher, revoking token, and preventing post-dispose callbacks or state updates', async () => {
+    let successCb: ((pos: GeolocationPosition) => void) | undefined;
+    let clearCalls = 0;
+    let onChangeAfterDispose = 0;
+    let disposed = false;
+    const stopCalls: string[] = [];
+    const liveCalls: number[] = [];
+
+    const geo: GeolocationLike = {
+      watchPosition: (success) => {
+        successCb = success;
+        return 11;
+      },
+      clearWatch: () => {
+        clearCalls += 1;
+      },
+    };
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/join')) {
+        return jsonResponse({ attendeeId: 'att_disp', sessionToken: 'tok_disp' });
+      }
+      if (url.endsWith('/api/locations/stop')) {
+        const auth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? '';
+        stopCalls.push(auth);
+        return jsonResponse({ stopped: true, removed: true, sessionRevoked: true });
+      }
+      if (url.endsWith('/api/locations/live')) {
+        liveCalls.push(1);
+        return jsonResponse({ accepted: true });
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const controller = new LocationSharingController({
+      eventId: 'frostlight-winter-2026',
+      apiBase: 'http://127.0.0.1:3001',
+      geolocation: geo,
+      fetchFn: mockFetch,
+      onChange: () => {
+        if (disposed) onChangeAfterDispose += 1;
+      },
+    });
+
+    await controller.startSharing();
+    expect(controller.getSessionToken()).toBe('tok_disp');
+
+    disposed = true;
+    controller.dispose();
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(clearCalls).toBe(1);
+    expect(controller.getSessionToken()).toBeNull();
+    expect(stopCalls).toEqual(['Bearer tok_disp']);
+    expect(onChangeAfterDispose).toBe(0);
+
+    // Late geolocation callback after dispose must neither emit nor post
+    successCb?.({
+      coords: {
+        latitude: 45.4202,
+        longitude: -75.695,
+        accuracy: 10,
+        heading: null,
+        speed: null,
+        altitude: null,
+        altitudeAccuracy: null,
+        toJSON: () => ({}),
+      },
+      timestamp: Date.now(),
+      toJSON: () => ({}),
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    expect(liveCalls.length).toBe(0);
+    expect(onChangeAfterDispose).toBe(0);
+  });
+
+  it('clears late native watcher and revokes token if disposed while watch registration is pending', async () => {
+    const watchDeferred = createDeferred<{ stop: () => Promise<void> }>();
+    let lateStopped = false;
+    let lateSampleCb: ((sample: LocationSample) => void) | undefined;
+    const stopCalls: string[] = [];
+    const liveCalls: number[] = [];
+
+    const provider: LocationProvider = {
+      isAvailable: () => true,
+      startWatch: async (onLocation) => {
+        lateSampleCb = onLocation;
+        return watchDeferred.promise;
+      },
+    };
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/join')) {
+        return jsonResponse({ attendeeId: 'att_pend', sessionToken: 'tok_pend' });
+      }
+      if (url.endsWith('/api/locations/stop')) {
+        const auth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? '';
+        stopCalls.push(auth);
+        return jsonResponse({ stopped: true, removed: false, sessionRevoked: true });
+      }
+      if (url.endsWith('/api/locations/live')) {
+        liveCalls.push(1);
+        return jsonResponse({ accepted: true });
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const controller = new LocationSharingController({
+      eventId: 'frostlight-winter-2026',
+      apiBase: 'http://127.0.0.1:3001',
+      locationProvider: provider,
+      fetchFn: mockFetch,
+      onChange: () => {},
+    });
+
+    const startPromise = controller.startSharing();
+    await new Promise((r) => setTimeout(r, 10));
+
+    controller.dispose();
+    watchDeferred.resolve({
+      stop: async () => {
+        lateStopped = true;
+      },
+    });
+    await startPromise;
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(lateStopped).toBe(true);
+    expect(stopCalls).toEqual(['Bearer tok_pend']);
+
+    lateSampleCb?.({
+      latitude: 45.4202,
+      longitude: -75.695,
+      accuracyMeters: 10,
+      timestampMs: Date.now(),
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(liveCalls.length).toBe(0);
+  });
+
+  it('detects non-2xx revocation responses without restoring sharing state', async () => {
+    const cleanupErrors: CleanupErrorInfo[] = [];
+
+    const geo: GeolocationLike = {
+      watchPosition: () => 5,
+      clearWatch: () => {},
+    };
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith('/join')) {
+        return jsonResponse({ attendeeId: 'att_err', sessionToken: 'tok_err' });
+      }
+      if (url.endsWith('/api/locations/stop')) {
+        return jsonResponse({ error: 'Internal server error' }, 500);
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const controller = new LocationSharingController({
+      eventId: 'frostlight-winter-2026',
+      apiBase: 'http://127.0.0.1:3001',
+      geolocation: geo,
+      fetchFn: mockFetch,
+      onChange: () => {},
+      onCleanupError: (info) => cleanupErrors.push(info),
+    });
+
+    await controller.startSharing();
+    await controller.stopSharing();
+
+    expect(controller.getState().status).toBe('idle');
+    expect(controller.getSessionToken()).toBeNull();
+    expect(controller.getLastCleanupError()).toContain('500');
+    expect(cleanupErrors).toEqual([
+      { status: 500, message: 'Session revocation failed with HTTP 500.' },
+    ]);
   });
 });

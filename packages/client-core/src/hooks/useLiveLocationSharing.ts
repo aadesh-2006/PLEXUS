@@ -45,7 +45,7 @@ export function useLiveLocationSharing(
 
   const controllerRef = useRef<LocationSharingController | null>(null);
 
-  if (!controllerRef.current) {
+  if (!controllerRef.current || controllerRef.current.isDisposed()) {
     controllerRef.current = new LocationSharingController({
       eventId,
       apiBase: options.apiBaseUrl ?? DEFAULT_BROWSER_API,

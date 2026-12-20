@@ -27,6 +27,11 @@ export interface LocationSharingSnapshot {
   lastUpdatedAt: string | null;
 }
 
+export interface CleanupErrorInfo {
+  status?: number;
+  message: string;
+}
+
 export interface ControllerDeps {
   eventId: string;
   apiBase: string;
@@ -37,6 +42,7 @@ export interface ControllerDeps {
   nowFn?: () => number;
   minSendIntervalMs?: number;
   onChange: (snapshot: LocationSharingSnapshot) => void;
+  onCleanupError?: (info: CleanupErrorInfo) => void;
 }
 
 export function mapGeolocationError(err: Pick<GeolocationPositionError, 'code' | 'message'>): {
@@ -58,12 +64,15 @@ export class LocationSharingController {
   private readonly nowFn: () => number;
   private readonly minSendIntervalMs: number;
   private readonly onChange: (snapshot: LocationSharingSnapshot) => void;
+  private readonly onCleanupError?: (info: CleanupErrorInfo) => void;
 
   private watchHandle: LocationWatchHandle | null = null;
   private sessionToken: string | null = null;
   private lastSentAt = 0;
   private generation = 0;
   private active = false;
+  private disposed = false;
+  private lastCleanupError: string | null = null;
 
   private state: LocationSharingSnapshot = {
     status: 'idle',
@@ -82,6 +91,7 @@ export class LocationSharingController {
     this.nowFn = deps.nowFn ?? (() => Date.now());
     this.minSendIntervalMs = deps.minSendIntervalMs ?? 3000;
     this.onChange = deps.onChange;
+    this.onCleanupError = deps.onCleanupError;
   }
 
   public getState(): LocationSharingSnapshot {
@@ -92,8 +102,17 @@ export class LocationSharingController {
     return this.sessionToken;
   }
 
+  public isDisposed(): boolean {
+    return this.disposed;
+  }
+
+  public getLastCleanupError(): string | null {
+    return this.lastCleanupError;
+  }
+
   private emit(patch: Partial<LocationSharingSnapshot>): void {
     this.state = { ...this.state, ...patch };
+    if (this.disposed) return;
     this.onChange(this.getState());
   }
 
@@ -109,15 +128,27 @@ export class LocationSharingController {
     }
   }
 
-  private async revokeToken(token: string | null): Promise<void> {
-    if (!token) return;
+  private async revokeToken(token: string | null): Promise<boolean> {
+    if (!token) return true;
     try {
-      await this.fetchFn(`${this.apiBase}/api/locations/stop`, {
+      const response = await this.fetchFn(`${this.apiBase}/api/locations/stop`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
-    } catch {
-      // Best-effort cleanup; server TTL also expires stale live locations
+      if (!response.ok) {
+        const message = `Session revocation failed with HTTP ${response.status}.`;
+        this.lastCleanupError = message;
+        this.onCleanupError?.({ status: response.status, message });
+        return false;
+      }
+      this.lastCleanupError = null;
+      return true;
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Network error during session revocation.';
+      this.lastCleanupError = message;
+      this.onCleanupError?.({ message });
+      return false;
     }
   }
 
@@ -140,12 +171,27 @@ export class LocationSharingController {
   }
 
   public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.generation += 1;
     this.active = false;
+
+    const tokenToRevoke = this.sessionToken;
+    this.sessionToken = null;
+    this.state = {
+      ...this.state,
+      status: 'idle',
+      attendeeId: null,
+      selfLocation: null,
+      lastUpdatedAt: null,
+    };
+
     void this.stopWatchHandle();
+    void this.revokeToken(tokenToRevoke);
   }
 
   public async startSharing(): Promise<void> {
+    if (this.disposed) return;
     if (!this.apiBase) {
       this.emit({
         status: 'error',
