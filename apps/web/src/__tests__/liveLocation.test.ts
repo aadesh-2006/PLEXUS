@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { mapGeolocationError } from '../hooks/useLiveLocationSharing';
+import {
+  LocationSharingController,
+  mapGeolocationError,
+  type GeolocationLike,
+  type LocationSharingSnapshot,
+} from '../hooks/locationSharingController';
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
 
 describe('mapGeolocationError', () => {
   it('maps permission denied (code 1) to denied status', () => {
@@ -15,5 +37,208 @@ describe('mapGeolocationError', () => {
     const timeout = mapGeolocationError({ code: 3, message: 'Timeout' });
     expect(timeout.status).toBe('error');
     expect(timeout.message).toContain('timed out');
+  });
+});
+
+describe('LocationSharingController consent & session lifecycle', () => {
+  it('revokes token, clears local identity, ignores stale callbacks on permission denial, and creates a fresh session on retry', async () => {
+    let latestState: LocationSharingSnapshot | null = null;
+    let watchSuccess: ((pos: GeolocationPosition) => void) | undefined;
+    let watchError: ((err: GeolocationPositionError) => void) | undefined;
+    let clearCalls = 0;
+    let nextWatchId = 1;
+
+    const geo: GeolocationLike = {
+      watchPosition: (success, error) => {
+        watchSuccess = success;
+        watchError = error;
+        return nextWatchId++;
+      },
+      clearWatch: () => {
+        clearCalls += 1;
+      },
+    };
+
+    const calls: Array<{ url: string; auth?: string }> = [];
+    let joinCounter = 0;
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+      calls.push({ url, auth });
+
+      if (url.endsWith('/join')) {
+        joinCounter += 1;
+        return jsonResponse({
+          attendeeId: `att_${joinCounter}`,
+          sessionToken: `tok_${joinCounter}`,
+        });
+      }
+      if (url.endsWith('/api/locations/stop')) {
+        return jsonResponse({ stopped: true, removed: false, sessionRevoked: true });
+      }
+      if (url.endsWith('/api/locations/live')) {
+        return jsonResponse({
+          accepted: true,
+          location: {
+            attendeeId: `att_${joinCounter}`,
+            eventId: 'frostlight-winter-2026',
+            x: 200,
+            y: 150,
+            insideVenueBounds: true,
+            geoConfigured: true,
+            accuracyMeters: 10,
+            timestamp: new Date().toISOString(),
+            source: 'live',
+          },
+        });
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const controller = new LocationSharingController({
+      eventId: 'frostlight-winter-2026',
+      apiBase: 'http://127.0.0.1:3001',
+      geolocation: geo,
+      fetchFn: mockFetch,
+      onChange: (snap) => {
+        latestState = snap;
+      },
+    });
+
+    await controller.startSharing();
+    expect(controller.getSessionToken()).toBe('tok_1');
+    expect(controller.getState().attendeeId).toBe('att_1');
+
+    // Simulate browser geolocation permission denial
+    watchError!({ code: 1, message: 'Permission denied' } as GeolocationPositionError);
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(clearCalls).toBe(1);
+    expect(controller.getSessionToken()).toBeNull();
+    expect(controller.getState().status).toBe('denied');
+    expect(controller.getState().attendeeId).toBeNull();
+    expect(calls).toContainEqual({
+      url: 'http://127.0.0.1:3001/api/locations/stop',
+      auth: 'Bearer tok_1',
+    });
+
+    // Stale position callback from watcher 1 must be ignored after denial
+    const staleSuccess = watchSuccess!;
+    staleSuccess({
+      coords: {
+        latitude: 45.4202,
+        longitude: -75.695,
+        accuracy: 10,
+        heading: null,
+        speed: null,
+        altitude: null,
+        altitudeAccuracy: null,
+        toJSON: () => ({}),
+      },
+      timestamp: Date.now(),
+      toJSON: () => ({}),
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(controller.getState().status).toBe('denied');
+    expect(calls.filter((c) => c.url.endsWith('/api/locations/live')).length).toBe(0);
+
+    // Retry creates a fresh session (tok_2 / att_2)
+    await controller.startSharing();
+    expect(controller.getSessionToken()).toBe('tok_2');
+    expect(controller.getState().attendeeId).toBe('att_2');
+    expect(latestState).not.toBeNull();
+    expect(joinCounter).toBe(2);
+  });
+
+  it('revokes orphaned token if stopSharing is called while /join is pending', async () => {
+    const joinDeferred = createDeferred<Response>();
+    const stopCalls: string[] = [];
+
+    const geo: GeolocationLike = {
+      watchPosition: () => 1,
+      clearWatch: () => {},
+    };
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/join')) {
+        return joinDeferred.promise;
+      }
+      if (url.endsWith('/api/locations/stop')) {
+        const auth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? '';
+        stopCalls.push(auth);
+        return jsonResponse({ stopped: true, removed: false, sessionRevoked: true });
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const controller = new LocationSharingController({
+      eventId: 'frostlight-winter-2026',
+      apiBase: 'http://127.0.0.1:3001',
+      geolocation: geo,
+      fetchFn: mockFetch,
+      onChange: () => {},
+    });
+
+    const startPromise = controller.startSharing();
+    await controller.stopSharing();
+
+    // Now the pending /join resolves late
+    joinDeferred.resolve(jsonResponse({ attendeeId: 'att_late', sessionToken: 'tok_late' }));
+    await startPromise;
+
+    expect(controller.getSessionToken()).toBeNull();
+    expect(controller.getState().status).toBe('idle');
+    expect(stopCalls).toEqual(['Bearer tok_late']);
+  });
+
+  it('does not revoke a newer session when an older /join finishes late', async () => {
+    const firstJoin = createDeferred<Response>();
+    const secondJoin = createDeferred<Response>();
+    const stopCalls: string[] = [];
+    let joinIndex = 0;
+
+    const geo: GeolocationLike = {
+      watchPosition: () => 1,
+      clearWatch: () => {},
+    };
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/join')) {
+        joinIndex += 1;
+        return joinIndex === 1 ? firstJoin.promise : secondJoin.promise;
+      }
+      if (url.endsWith('/api/locations/stop')) {
+        const auth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? '';
+        stopCalls.push(auth);
+        return jsonResponse({ stopped: true, removed: false, sessionRevoked: true });
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const controller = new LocationSharingController({
+      eventId: 'frostlight-winter-2026',
+      apiBase: 'http://127.0.0.1:3001',
+      geolocation: geo,
+      fetchFn: mockFetch,
+      onChange: () => {},
+    });
+
+    const firstStart = controller.startSharing();
+    const secondStart = controller.startSharing();
+
+    secondJoin.resolve(jsonResponse({ attendeeId: 'att_new', sessionToken: 'tok_new' }));
+    await secondStart;
+    expect(controller.getSessionToken()).toBe('tok_new');
+
+    // Now the older /join resolves late: must revoke tok_old, NOT tok_new
+    firstJoin.resolve(jsonResponse({ attendeeId: 'att_old', sessionToken: 'tok_old' }));
+    await firstStart;
+
+    expect(controller.getSessionToken()).toBe('tok_new');
+    expect(controller.getState().attendeeId).toBe('att_new');
+    expect(stopCalls).toEqual(['Bearer tok_old']);
   });
 });
