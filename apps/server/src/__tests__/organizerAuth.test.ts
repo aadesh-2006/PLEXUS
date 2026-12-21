@@ -202,4 +202,62 @@ describe('Organizer control authentication', () => {
     expect(app.simulationService.getState().running).toBe(false);
     expect(app.simulationService.getMode()).toBe('simulation');
   });
+
+  it('rate limits POST /api/organizer/login and POST /api/events/:eventId/join with HTTP 429 without limiting public snapshots', async () => {
+    app = buildApp(
+      loadServerConfig({
+        PORT: '0',
+        HOST: '127.0.0.1',
+        LOG_LEVEL: 'silent',
+        SIM_AUTO_START: 'false',
+        ORGANIZER_ACCESS_KEY: 'rate-limit-secret',
+        LOGIN_RATE_LIMIT_MAX: '2',
+        JOIN_RATE_LIMIT_MAX: '3',
+      }),
+    );
+
+    // 2 login attempts allowed, 3rd returns 429
+    const login1 = await app.fastify.inject({
+      method: 'POST',
+      url: '/api/organizer/login',
+      payload: { accessKey: 'wrong-1' },
+    });
+    expect(login1.statusCode).toBe(401);
+
+    const login2 = await app.fastify.inject({
+      method: 'POST',
+      url: '/api/organizer/login',
+      payload: { accessKey: 'wrong-2' },
+    });
+    expect(login2.statusCode).toBe(401);
+
+    const login3 = await app.fastify.inject({
+      method: 'POST',
+      url: '/api/organizer/login',
+      payload: { accessKey: 'rate-limit-secret' },
+    });
+    expect(login3.statusCode).toBe(429);
+    expect((login3.json() as { error: string }).error).toContain('Too many requests');
+
+    // 3 join attempts allowed, 4th returns 429
+    for (let i = 0; i < 3; i++) {
+      const joinOk = await app.fastify.inject({
+        method: 'POST',
+        url: `/api/events/${WINTER_FESTIVAL_VENUE.id}/join`,
+      });
+      expect(joinOk.statusCode).toBe(200);
+    }
+
+    const join4 = await app.fastify.inject({
+      method: 'POST',
+      url: `/api/events/${WINTER_FESTIVAL_VENUE.id}/join`,
+    });
+    expect(join4.statusCode).toBe(429);
+
+    // Public snapshot endpoint remains unthrottled
+    for (let i = 0; i < 5; i++) {
+      const snap = await app.fastify.inject({ method: 'GET', url: '/api/simulation' });
+      expect(snap.statusCode).toBe(200);
+    }
+  });
 });

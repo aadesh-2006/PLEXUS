@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
 import { WebSocket, WebSocketServer } from 'ws';
 import { WINTER_FESTIVAL_VENUE, type OperatingMode } from '@plexus/engine';
 import type { ServerConfig } from './config.js';
@@ -106,27 +107,69 @@ export function buildApp(config: ServerConfig): AppInstance {
     return session;
   };
 
-  fastify.post<{ Body?: { accessKey?: unknown } }>(
-    '/api/organizer/login',
-    async (request, reply) => {
-      if (!organizerAuthService.isConfigured()) {
-        return reply.code(503).send({
-          error: 'Organizer authentication is not configured on the server.',
-        });
-      }
+  fastify.register(async (rateLimited) => {
+    await rateLimited.register(rateLimit, {
+      global: false,
+      errorResponseBuilder: (_request, context) => ({
+        statusCode: 429,
+        error: `Too many requests. Try again in ${Math.max(1, Math.ceil(context.ttl / 1000))} seconds.`,
+      }),
+    });
 
-      const session = organizerAuthService.authenticate(request.body?.accessKey);
-      if (!session) {
-        return reply.code(401).send({ error: 'Invalid organizer access key.' });
-      }
+    rateLimited.post<{ Body?: { accessKey?: unknown } }>(
+      '/api/organizer/login',
+      {
+        config: {
+          rateLimit: {
+            max: config.loginRateLimitMax,
+            timeWindow: '1 minute',
+          },
+        },
+      },
+      async (request, reply) => {
+        if (!organizerAuthService.isConfigured()) {
+          return reply.code(503).send({
+            error: 'Organizer authentication is not configured on the server.',
+          });
+        }
 
-      return {
-        token: session.sessionToken,
-        role: session.role,
-        expiresAt: session.expiresAt,
-      };
-    },
-  );
+        const session = organizerAuthService.authenticate(request.body?.accessKey);
+        if (!session) {
+          return reply.code(401).send({ error: 'Invalid organizer access key.' });
+        }
+
+        return {
+          token: session.sessionToken,
+          role: session.role,
+          expiresAt: session.expiresAt,
+        };
+      },
+    );
+
+    rateLimited.post<{ Params: { eventId: string } }>(
+      '/api/events/:eventId/join',
+      {
+        config: {
+          rateLimit: {
+            max: config.joinRateLimitMax,
+            timeWindow: '1 minute',
+          },
+        },
+      },
+      async (request, reply) => {
+        const session = sessionService.joinEvent(request.params.eventId);
+        if (!session) {
+          return reply.code(404).send({ error: 'Event not found.' });
+        }
+        return {
+          eventId: session.eventId,
+          attendeeId: session.attendeeId,
+          sessionToken: session.sessionToken,
+          disclaimer: 'Anonymous demo session token — not production authentication.',
+        };
+      },
+    );
+  });
 
   fastify.post('/api/organizer/logout', async (request) => {
     const revoked = organizerAuthService.revokeSession(request.headers.authorization);
@@ -153,22 +196,6 @@ export function buildApp(config: ServerConfig): AppInstance {
     }
     return simulationService.setMode(mode);
   });
-
-  fastify.post<{ Params: { eventId: string } }>(
-    '/api/events/:eventId/join',
-    async (request, reply) => {
-      const session = sessionService.joinEvent(request.params.eventId);
-      if (!session) {
-        return reply.code(404).send({ error: 'Event not found.' });
-      }
-      return {
-        eventId: session.eventId,
-        attendeeId: session.attendeeId,
-        sessionToken: session.sessionToken,
-        disclaimer: 'Anonymous demo session token — not production authentication.',
-      };
-    },
-  );
 
   fastify.post('/api/locations/live', async (request, reply) => {
     const session = sessionService.resolveSession(request.headers.authorization);
