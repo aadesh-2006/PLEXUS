@@ -1,12 +1,17 @@
 import { useSimulationStream } from '@plexus/client-core';
 import { WINTER_FESTIVAL_VENUE } from '@plexus/engine';
 import { OrganizerView } from './components/OrganizerView';
+import { useOrganizerAuth } from './hooks/useOrganizerAuth';
 
 const ATTENDEE_URL =
   (import.meta.env.VITE_ATTENDEE_URL as string | undefined) ?? 'http://127.0.0.1:5174';
 
 export function App() {
-  const stream = useSimulationStream();
+  const auth = useOrganizerAuth();
+  const stream = useSimulationStream({
+    authToken: auth.token,
+    onUnauthorized: auth.handleUnauthorized,
+  });
 
   return (
     <div className="app-shell">
@@ -31,24 +36,36 @@ export function App() {
                 : 'Reconnecting...'}
           </span>
 
-          <div className="mode-nav" role="group" aria-label="Data source switcher">
+          {auth.authenticated && (
+            <div className="mode-nav" role="group" aria-label="Data source switcher">
+              <button
+                type="button"
+                className={`mode-button ${stream.mode === 'simulation' ? 'active' : ''}`}
+                onClick={() => void stream.setMode('simulation')}
+                aria-pressed={stream.mode === 'simulation'}
+              >
+                Simulation
+              </button>
+              <button
+                type="button"
+                className={`mode-button ${stream.mode === 'live' ? 'active' : ''}`}
+                onClick={() => void stream.setMode('live')}
+                aria-pressed={stream.mode === 'live'}
+              >
+                Live
+              </button>
+            </div>
+          )}
+
+          {auth.authenticated && (
             <button
               type="button"
-              className={`mode-button ${stream.mode === 'simulation' ? 'active' : ''}`}
-              onClick={() => void stream.setMode('simulation')}
-              aria-pressed={stream.mode === 'simulation'}
+              className="btn btn-secondary"
+              onClick={() => void auth.logout()}
             >
-              Simulation
+              Sign Out
             </button>
-            <button
-              type="button"
-              className={`mode-button ${stream.mode === 'live' ? 'active' : ''}`}
-              onClick={() => void stream.setMode('live')}
-              aria-pressed={stream.mode === 'live'}
-            >
-              Live
-            </button>
-          </div>
+          )}
 
           <a
             className="attendee-link"
@@ -83,7 +100,7 @@ export function App() {
           </div>
         )}
 
-        <OrganizerView venue={WINTER_FESTIVAL_VENUE} stream={stream} />
+        <OrganizerView venue={WINTER_FESTIVAL_VENUE} stream={stream} auth={auth} />
       </main>
     </div>
   );

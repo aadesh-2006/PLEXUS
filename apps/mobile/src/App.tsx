@@ -283,28 +283,17 @@ export function App() {
             </div>
 
             <div className="mobile-card">
-              <h3>Data Source Mode</h3>
-              <p className="card-desc">
-                Switch between synthetic Simulation mode and real Live telemetry.
-              </p>
-              <div className="mode-toggle-row">
-                <button
-                  type="button"
-                  className={`btn-mobile ${stream.mode === 'simulation' ? 'btn-primary' : 'btn-secondary'}`}
-                  disabled={!network.ok}
-                  onClick={() => void stream.setMode('simulation')}
-                >
-                  Simulation
-                </button>
-                <button
-                  type="button"
-                  className={`btn-mobile ${stream.mode === 'live' ? 'btn-primary' : 'btn-secondary'}`}
-                  disabled={!network.ok}
-                  onClick={() => void stream.setMode('live')}
-                >
-                  Live
-                </button>
+              <div className="card-row">
+                <h3>Data Source Mode</h3>
+                <span className={`mode-chip mode-${stream.mode}`}>
+                  {stream.mode === 'live' ? 'LIVE' : 'SIMULATION'}
+                </span>
               </div>
+              <p className="card-desc">
+                {stream.mode === 'live'
+                  ? 'Live mode is active (controlled by Organizer).'
+                  : 'Simulation mode is active (controlled by Organizer).'}
+              </p>
             </div>
           </section>
         )}

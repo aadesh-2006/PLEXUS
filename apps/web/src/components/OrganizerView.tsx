@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { VenueMap, type SimulationStreamState } from '@plexus/client-core';
 import type { VenueGraph } from '@plexus/engine';
+import type { OrganizerAuthState } from '../hooks/useOrganizerAuth';
 
 interface OrganizerViewProps {
   venue: VenueGraph;
   stream: SimulationStreamState;
+  auth: OrganizerAuthState;
 }
 
-export function OrganizerView({ venue, stream }: OrganizerViewProps) {
+export function OrganizerView({ venue, stream, auth }: OrganizerViewProps) {
   const { mode, snapshot, running, population, sendControl, updatePopulation } = stream;
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>('stage-aurora');
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [pendingPop, setPendingPop] = useState(population);
+  const [accessKeyInput, setAccessKeyInput] = useState('');
 
   useEffect(() => {
     setPendingPop(population);
@@ -87,7 +90,52 @@ export function OrganizerView({ venue, stream }: OrganizerViewProps) {
         </div>
       </section>
 
-      {mode === 'simulation' ? (
+      {!auth.authenticated ? (
+        <section className="controls-bar auth-bar" aria-label="Organizer authentication">
+          <div className="auth-prompt">
+            <strong>Organizer Controls Locked</strong>
+            <span className="muted">
+              {auth.checking
+                ? 'Verifying organizer session...'
+                : 'Sign in with the server organizer access key to control mode or simulation.'}
+            </span>
+          </div>
+
+          <form
+            className="auth-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void auth.login(accessKeyInput).then((ok) => {
+                if (ok) setAccessKeyInput('');
+              });
+            }}
+          >
+            <input
+              type="password"
+              className="auth-input"
+              placeholder="Organizer access key"
+              aria-label="Organizer access key"
+              value={accessKeyInput}
+              onChange={(e) => setAccessKeyInput(e.target.value)}
+              disabled={auth.submitting || auth.checking}
+              required
+            />
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={auth.submitting || auth.checking || !accessKeyInput.trim()}
+            >
+              {auth.submitting ? 'Signing In...' : 'Sign In'}
+            </button>
+          </form>
+
+          {auth.error && (
+            <span className="auth-error" role="alert">
+              {auth.error}
+            </span>
+          )}
+        </section>
+      ) : mode === 'simulation' ? (
         <section className="controls-bar" aria-label="Simulation controls">
           <div className="control-buttons">
             {running ? (

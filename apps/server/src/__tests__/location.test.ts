@@ -21,8 +21,17 @@ describe('Unified live & simulation pipeline', () => {
         LOG_LEVEL: 'silent',
         SIM_AUTO_START: 'false',
         SIM_POPULATION: '40',
+        ORGANIZER_ACCESS_KEY: 'loc-test-org-key',
       }),
     );
+
+    const orgLogin = await app.fastify.inject({
+      method: 'POST',
+      url: '/api/organizer/login',
+      payload: { accessKey: 'loc-test-org-key' },
+    });
+    const orgToken = (orgLogin.json() as { token: string }).token;
+    const orgHeaders = { authorization: `Bearer ${orgToken}` };
 
     const unknownJoin = await app.fastify.inject({
       method: 'POST',
@@ -134,6 +143,7 @@ describe('Unified live & simulation pipeline', () => {
     const modeLive = await app.fastify.inject({
       method: 'POST',
       url: '/api/mode',
+      headers: orgHeaders,
       payload: { mode: 'live' },
     });
     expect(modeLive.statusCode).toBe(200);
@@ -201,6 +211,7 @@ describe('Unified live & simulation pipeline', () => {
     const modeSim = await app.fastify.inject({
       method: 'POST',
       url: '/api/mode',
+      headers: orgHeaders,
       payload: { mode: 'simulation' },
     });
     expect(modeSim.statusCode).toBe(200);

@@ -7,12 +7,16 @@ export interface ServerConfig {
   tickIntervalMs: number;
   initialPopulation: number;
   autoStartSimulation: boolean;
+  organizerAccessKey?: string;
+  organizerSessionTtlMs: number;
 }
 
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const parsedPort = Number.parseInt(env.PORT ?? '3001', 10);
   const parsedTick = Number.parseInt(env.SIM_TICK_MS ?? '500', 10);
   const parsedPop = Number.parseInt(env.SIM_POPULATION ?? '350', 10);
+  const parsedOrgTtl = Number.parseInt(env.ORGANIZER_SESSION_TTL_MS ?? '3600000', 10);
+  const rawAccessKey = env.ORGANIZER_ACCESS_KEY?.trim();
 
   return {
     port: Number.isNaN(parsedPort) ? 3001 : parsedPort,
@@ -25,5 +29,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     tickIntervalMs: Number.isNaN(parsedTick) ? 500 : Math.max(100, parsedTick),
     initialPopulation: Number.isNaN(parsedPop) ? 350 : parsedPop,
     autoStartSimulation: env.SIM_AUTO_START !== 'false',
+    ...(rawAccessKey ? { organizerAccessKey: rawAccessKey } : {}),
+    organizerSessionTtlMs: Number.isNaN(parsedOrgTtl) ? 3_600_000 : Math.max(1000, parsedOrgTtl),
   };
 }

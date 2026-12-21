@@ -1,8 +1,9 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { WebSocket, WebSocketServer } from 'ws';
 import { WINTER_FESTIVAL_VENUE, type OperatingMode } from '@plexus/engine';
 import type { ServerConfig } from './config.js';
 import { LocationIngestionService } from './locationIngestionService.js';
+import { OrganizerAuthService, type OrganizerSession } from './organizerAuthService.js';
 import { SessionService } from './sessionService.js';
 import {
   isValidPopulation,
@@ -17,13 +18,15 @@ export interface AppInstance {
   simulationService: SimulationService;
   ingestionService: LocationIngestionService;
   sessionService: SessionService;
+  organizerAuthService: OrganizerAuthService;
 }
 
 type IncomingWsMessage =
   | { type: 'ping' }
-  | { type: 'control'; action: 'start' | 'pause' | 'reset'; population?: number }
-  | { type: 'set_population'; population: number }
-  | { type: 'set_mode'; mode: OperatingMode };
+  | { type: 'auth'; token: string }
+  | { type: 'control'; action: 'start' | 'pause' | 'reset'; population?: number; token?: string }
+  | { type: 'set_population'; population: number; token?: string }
+  | { type: 'set_mode'; mode: OperatingMode; token?: string };
 
 export function buildApp(config: ServerConfig): AppInstance {
   const fastify = Fastify({
@@ -33,6 +36,10 @@ export function buildApp(config: ServerConfig): AppInstance {
   });
 
   const sessionService = new SessionService(WINTER_FESTIVAL_VENUE.id);
+  const organizerAuthService = new OrganizerAuthService({
+    accessKey: config.organizerAccessKey,
+    ttlMs: config.organizerSessionTtlMs,
+  });
   const ingestionService = new LocationIngestionService(WINTER_FESTIVAL_VENUE);
   const simulationService = new SimulationService(ingestionService, {
     tickIntervalMs: config.tickIntervalMs,
@@ -41,6 +48,7 @@ export function buildApp(config: ServerConfig): AppInstance {
   });
 
   const pruneTimer = setInterval(() => {
+    organizerAuthService.pruneExpired();
     const removed = ingestionService.pruneStaleLive(60_000);
     if (removed > 0) {
       simulationService.broadcastLiveUpdate();
@@ -86,7 +94,59 @@ export function buildApp(config: ServerConfig): AppInstance {
     return simulationService.getState();
   });
 
+  const requireOrganizer = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<OrganizerSession | null> => {
+    const session = organizerAuthService.resolveSession(request.headers.authorization);
+    if (!session) {
+      await reply.code(401).send({ error: 'Organizer authentication required.' });
+      return null;
+    }
+    return session;
+  };
+
+  fastify.post<{ Body?: { accessKey?: unknown } }>(
+    '/api/organizer/login',
+    async (request, reply) => {
+      if (!organizerAuthService.isConfigured()) {
+        return reply.code(503).send({
+          error: 'Organizer authentication is not configured on the server.',
+        });
+      }
+
+      const session = organizerAuthService.authenticate(request.body?.accessKey);
+      if (!session) {
+        return reply.code(401).send({ error: 'Invalid organizer access key.' });
+      }
+
+      return {
+        token: session.sessionToken,
+        role: session.role,
+        expiresAt: session.expiresAt,
+      };
+    },
+  );
+
+  fastify.post('/api/organizer/logout', async (request) => {
+    const revoked = organizerAuthService.revokeSession(request.headers.authorization);
+    return { loggedOut: true, revoked };
+  });
+
+  fastify.get('/api/organizer/session', async (request, reply) => {
+    const session = await requireOrganizer(request, reply);
+    if (!session) return;
+    return {
+      authenticated: true,
+      role: session.role,
+      expiresAt: session.expiresAt,
+    };
+  });
+
   fastify.post<{ Body?: { mode?: unknown } }>('/api/mode', async (request, reply) => {
+    const session = await requireOrganizer(request, reply);
+    if (!session) return;
+
     const mode = request.body?.mode;
     if (mode !== 'live' && mode !== 'simulation') {
       return reply.code(400).send({ error: 'mode must be "live" or "simulation".' });
@@ -165,17 +225,24 @@ export function buildApp(config: ServerConfig): AppInstance {
     },
   );
 
-  fastify.post('/api/simulation/start', async () => {
+  fastify.post('/api/simulation/start', async (request, reply) => {
+    const session = await requireOrganizer(request, reply);
+    if (!session) return;
     return simulationService.start();
   });
 
-  fastify.post('/api/simulation/pause', async () => {
+  fastify.post('/api/simulation/pause', async (request, reply) => {
+    const session = await requireOrganizer(request, reply);
+    if (!session) return;
     return simulationService.pause();
   });
 
   fastify.post<{ Body?: { population?: unknown } }>(
     '/api/simulation/reset',
     async (request, reply) => {
+      const session = await requireOrganizer(request, reply);
+      if (!session) return;
+
       const pop = request.body?.population;
       if (pop !== undefined && !isValidPopulation(pop)) {
         return reply.code(400).send({
@@ -189,6 +256,9 @@ export function buildApp(config: ServerConfig): AppInstance {
   fastify.post<{ Body?: { population?: unknown } }>(
     '/api/simulation/population',
     async (request, reply) => {
+      const session = await requireOrganizer(request, reply);
+      if (!session) return;
+
       const pop = request.body?.population;
       if (!isValidPopulation(pop)) {
         return reply.code(400).send({
@@ -217,6 +287,7 @@ export function buildApp(config: ServerConfig): AppInstance {
   });
 
   wss.on('connection', (socket: WebSocket) => {
+    let socketAuthToken: string | null = null;
     const initialState = simulationService.getState();
     socket.send(
       JSON.stringify({
@@ -244,6 +315,44 @@ export function buildApp(config: ServerConfig): AppInstance {
           JSON.stringify({
             type: 'pong',
             timestamp: new Date().toISOString(),
+          }),
+        );
+        return;
+      }
+
+      if (parsed.type === 'auth') {
+        const session = organizerAuthService.resolveSession(parsed.token);
+        if (!session) {
+          socketAuthToken = null;
+          socket.send(
+            JSON.stringify({
+              type: 'error',
+              code: 'UNAUTHORIZED',
+              message: 'Invalid or expired organizer session.',
+            }),
+          );
+          return;
+        }
+        socketAuthToken = parsed.token;
+        socket.send(
+          JSON.stringify({
+            type: 'authenticated',
+            role: session.role,
+            expiresAt: session.expiresAt,
+          }),
+        );
+        return;
+      }
+
+      const organizerSession = organizerAuthService.resolveSession(
+        parsed.token ?? socketAuthToken,
+      );
+      if (!organizerSession) {
+        socket.send(
+          JSON.stringify({
+            type: 'error',
+            code: 'UNAUTHORIZED',
+            message: 'Organizer authentication required.',
           }),
         );
         return;
@@ -301,13 +410,14 @@ export function buildApp(config: ServerConfig): AppInstance {
     });
   });
 
-  return { fastify, wss, simulationService, ingestionService, sessionService };
+  return { fastify, wss, simulationService, ingestionService, sessionService, organizerAuthService };
 }
 
 function isValidWsMessage(msg: unknown): msg is IncomingWsMessage {
   if (!msg || typeof msg !== 'object') return false;
   const record = msg as Record<string, unknown>;
   if (record.type === 'ping') return true;
+  if (record.type === 'auth') return typeof record.token === 'string';
   if (record.type === 'set_population') return typeof record.population === 'number';
   if (record.type === 'set_mode') {
     return record.mode === 'live' || record.mode === 'simulation';

@@ -403,6 +403,39 @@ body {
   accent-color: var(--text-primary);
 }
 
+.auth-bar {
+  gap: 0.65rem 1rem;
+}
+
+.auth-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.8rem;
+}
+
+.auth-form {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.auth-input {
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 0.34rem 0.65rem;
+  font-size: 0.8rem;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  min-width: 190px;
+}
+
+.auth-error {
+  width: 100%;
+  font-size: 0.78rem;
+  color: var(--red);
+}
+
 .workspace-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);

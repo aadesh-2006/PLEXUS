@@ -7,6 +7,8 @@ export interface SimulationStreamOptions {
   apiBaseUrl?: string;
   wsUrl?: string;
   configError?: string | null;
+  authToken?: string | null;
+  onUnauthorized?: () => void;
 }
 
 export interface SimulationStreamState {
@@ -40,6 +42,8 @@ export function useSimulationStream(
   const apiBase = options.apiBaseUrl ?? DEFAULT_API_BASE;
   const wsUrl = options.wsUrl ?? DEFAULT_WS_URL;
   const configError = options.configError ?? null;
+  const authToken = options.authToken ?? null;
+  const onUnauthorized = options.onUnauthorized;
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
     configError ? 'unconfigured' : 'connecting',
@@ -134,9 +138,13 @@ export function useSimulationStream(
       }
 
       try {
+        const headers: Record<string, string> = {};
+        if (body) headers['Content-Type'] = 'application/json';
+        if (authToken) headers.Authorization = `Bearer ${authToken}`;
+
         const response = await fetch(`${apiBase}${path}`, {
           method: 'POST',
-          headers: body ? { 'Content-Type': 'application/json' } : undefined,
+          headers: Object.keys(headers).length > 0 ? headers : undefined,
           body: body ? JSON.stringify(body) : undefined,
         });
 
@@ -147,6 +155,12 @@ export function useSimulationStream(
           snapshot?: SimulationSnapshot;
           error?: string;
         };
+
+        if (response.status === 401) {
+          onUnauthorized?.();
+          setError(payload.error ?? 'Organizer session expired. Please sign in again.');
+          return;
+        }
 
         if (!response.ok) {
           setError(payload.error ?? 'Request failed.');
@@ -166,7 +180,7 @@ export function useSimulationStream(
         setError('Unable to reach PLEXUS server.');
       }
     },
-    [apiBase, configError],
+    [apiBase, authToken, configError, onUnauthorized],
   );
 
   const setMode = useCallback(
