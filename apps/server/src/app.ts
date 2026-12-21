@@ -34,9 +34,15 @@ export function buildApp(config: ServerConfig): AppInstance {
     logger: {
       level: config.logLevel,
     },
+    trustProxy:
+      config.trustProxyHops > 0
+        ? (_address: string, hop: number) => hop < config.trustProxyHops
+        : false,
   });
 
-  const sessionService = new SessionService(WINTER_FESTIVAL_VENUE.id);
+  const sessionService = new SessionService(WINTER_FESTIVAL_VENUE.id, {
+    ttlMs: config.attendeeSessionTtlMs,
+  });
   const organizerAuthService = new OrganizerAuthService({
     accessKey: config.organizerAccessKey,
     ttlMs: config.organizerSessionTtlMs,
@@ -50,6 +56,7 @@ export function buildApp(config: ServerConfig): AppInstance {
 
   const pruneTimer = setInterval(() => {
     organizerAuthService.pruneExpired();
+    sessionService.pruneExpired();
     const removed = ingestionService.pruneStaleLive(60_000);
     if (removed > 0) {
       simulationService.broadcastLiveUpdate();
@@ -63,16 +70,17 @@ export function buildApp(config: ServerConfig): AppInstance {
 
   fastify.addHook('onRequest', async (request, reply) => {
     const reqOrigin = request.headers.origin;
-    const allowOrigin =
-      reqOrigin && allowedOrigins.includes(reqOrigin)
-        ? reqOrigin
-        : (allowedOrigins[0] ?? '*');
-    reply.header('Access-Control-Allow-Origin', allowOrigin);
+    const isAllowedOrigin = Boolean(reqOrigin && allowedOrigins.includes(reqOrigin));
+
+    if (isAllowedOrigin && reqOrigin) {
+      reply.header('Access-Control-Allow-Origin', reqOrigin);
+      reply.header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+      reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
     reply.header('Vary', 'Origin');
-    reply.header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-    reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
     if (request.method === 'OPTIONS') {
-      return reply.code(204).send();
+      return reply.code(isAllowedOrigin ? 204 : 403).send();
     }
   });
 
@@ -208,6 +216,7 @@ export function buildApp(config: ServerConfig): AppInstance {
       return reply.code(400).send({ error: result.errors.join(' ') });
     }
 
+    sessionService.touchSession(request.headers.authorization);
     simulationService.broadcastLiveUpdate();
     return {
       accepted: true,
@@ -299,6 +308,18 @@ export function buildApp(config: ServerConfig): AppInstance {
   const wss = new WebSocketServer({
     server: fastify.server,
     path: config.wsPath,
+    verifyClient: (info, done) => {
+      const origin = info.origin || info.req.headers.origin;
+      if (!origin) {
+        done(true);
+        return;
+      }
+      if (allowedOrigins.includes(origin)) {
+        done(true);
+        return;
+      }
+      done(false, 403, 'Origin not allowed');
+    },
   });
 
   const unsubscribe = simulationService.subscribe((payload) => {
