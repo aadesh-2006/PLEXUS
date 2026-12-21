@@ -19,19 +19,19 @@ export interface VenueMapProps {
 }
 
 const HEATMAP_FILL: Record<CongestionLevel, string> = {
-  low: 'rgba(45, 212, 191, 0.04)',
-  moderate: 'rgba(45, 212, 191, 0.22)',
-  high: 'rgba(245, 158, 11, 0.36)',
-  critical: 'rgba(244, 63, 94, 0.48)',
+  low: 'rgba(5, 150, 105, 0.08)',
+  moderate: 'rgba(217, 119, 6, 0.16)',
+  high: 'rgba(234, 88, 12, 0.25)',
+  critical: 'rgba(220, 38, 38, 0.32)',
 };
 
 const NODE_COLORS: Record<VenueNode['type'], string> = {
-  stage: '#f59e0b',
-  facility: '#2dd4bf',
-  entrance: '#38bdf8',
-  exit: '#fb7185',
-  plaza: '#e2e8f0',
-  junction: '#94a3b8',
+  stage: '#111827',
+  facility: '#059669',
+  entrance: '#374151',
+  exit: '#dc2626',
+  plaza: '#4b5563',
+  junction: '#6b7280',
 };
 
 export function VenueMap({
@@ -59,7 +59,7 @@ export function VenueMap({
     return map;
   }, [venue.facilities]);
 
-  const padX = 28;
+  const padX = 36;
   const padY = 26;
   const viewBox = `-${padX} -${padY} ${venue.bounds.widthMeters + padX * 2} ${venue.bounds.heightMeters + padY * 2}`;
 
@@ -77,11 +77,35 @@ export function VenueMap({
           y={0}
           width={venue.bounds.widthMeters}
           height={venue.bounds.heightMeters}
-          rx={8}
-          fill="#0f151d"
-          stroke="#263140"
-          strokeWidth={1.5}
+          rx={6}
+          fill="#f8fafc"
+          stroke="#cbd5e1"
+          strokeWidth={1.25}
         />
+
+        {/* Subtle 50m architectural reference grid */}
+        {[50, 100, 150, 200, 250, 300, 350].map((gx) => (
+          <line
+            key={`gx-${gx}`}
+            x1={gx}
+            y1={0}
+            x2={gx}
+            y2={venue.bounds.heightMeters}
+            stroke="#eef2f6"
+            strokeWidth={0.75}
+          />
+        ))}
+        {[50, 100, 150, 200, 250].map((gy) => (
+          <line
+            key={`gy-${gy}`}
+            x1={0}
+            y1={gy}
+            x2={venue.bounds.widthMeters}
+            y2={gy}
+            stroke="#eef2f6"
+            strokeWidth={0.75}
+          />
+        ))}
 
         {/* Spatial density heatmap cells */}
         {showHeatmap &&
@@ -109,10 +133,10 @@ export function VenueMap({
           const capacityApprox = Math.max(10, Math.floor((edge.distanceMeters * edge.widthMeters) / 4));
           const ratio = edgeOcc / capacityApprox;
 
-          let stroke = '#334155';
-          if (!edge.isOpen) stroke = '#ef4444';
-          else if (ratio >= 0.8) stroke = '#f43f5e';
-          else if (ratio >= 0.45) stroke = '#f59e0b';
+          let stroke = '#cbd5e1';
+          if (!edge.isOpen) stroke = '#dc2626';
+          else if (ratio >= 0.8) stroke = '#dc2626';
+          else if (ratio >= 0.45) stroke = '#d97706';
 
           return (
             <line
@@ -125,7 +149,7 @@ export function VenueMap({
               strokeWidth={Math.max(2, edge.widthMeters * 0.45)}
               strokeLinecap="round"
               strokeDasharray={edge.isOpen ? undefined : '4 4'}
-              opacity={0.9}
+              opacity={0.95}
             />
           );
         })}
@@ -135,19 +159,19 @@ export function VenueMap({
           snapshot?.agents.map((agent) => {
             const fill =
               agent.state === 'dwelling'
-                ? '#fbbf24'
+                ? '#d97706'
                 : agent.state === 'exiting'
-                  ? '#fb7185'
-                  : '#38bdf8';
+                  ? '#dc2626'
+                  : '#334155';
 
             return (
               <circle
                 key={agent.id}
                 cx={agent.position.x}
                 cy={agent.position.y}
-                r={1.7}
+                r={1.65}
                 fill={fill}
-                opacity={0.85}
+                opacity={0.82}
               />
             );
           })}
@@ -180,10 +204,10 @@ export function VenueMap({
                 <circle
                   cx={node.position.x}
                   cy={node.position.y}
-                  r={radius + 4.5}
+                  r={radius + 4}
                   fill="none"
-                  stroke="#ffffff"
-                  strokeWidth={1.5}
+                  stroke="#111827"
+                  strokeWidth={1.4}
                   strokeDasharray="2.5 2"
                 />
               )}
@@ -191,9 +215,9 @@ export function VenueMap({
                 cx={node.position.x}
                 cy={node.position.y}
                 r={radius}
-                fill="#0d1117"
+                fill="#ffffff"
                 stroke={color}
-                strokeWidth={2.2}
+                strokeWidth={2}
               />
               <text
                 x={labelLayout.x}
@@ -214,8 +238,8 @@ export function VenueMap({
               cx={selfLocation.x}
               cy={selfLocation.y}
               r={Math.min(35, Math.max(6, selfLocation.accuracyMeters * 0.4))}
-              fill="rgba(56, 189, 248, 0.16)"
-              stroke="#38bdf8"
+              fill="rgba(5, 150, 105, 0.14)"
+              stroke="#059669"
               strokeWidth={1}
               strokeDasharray="2 2"
             />
@@ -223,7 +247,7 @@ export function VenueMap({
               cx={selfLocation.x}
               cy={selfLocation.y}
               r={4.2}
-              fill="#38bdf8"
+              fill="#059669"
               stroke="#ffffff"
               strokeWidth={1.6}
             />
@@ -295,7 +319,7 @@ function getNodeLabelLayout(
     return { x: node.position.x - radius - 5, y: node.position.y + 3, anchor: 'end' };
   }
   if (node.id === 'facility-medical-north') {
-    return { x: node.position.x + radius + 5, y: node.position.y + 3, anchor: 'start' };
+    return { x: node.position.x, y: node.position.y - radius - 6, anchor: 'middle' };
   }
   if (node.id === 'facility-washrooms-east') {
     return { x: node.position.x, y: node.position.y + radius + 11, anchor: 'middle' };

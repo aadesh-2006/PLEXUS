@@ -30,17 +30,29 @@ export function OrganizerView({ venue, stream }: OrganizerViewProps) {
     return crowdedCells + crowdedEdges;
   }, [snapshot, venue.edges]);
 
-  const selectedNode = useMemo(
-    () => venue.nodes.find((n) => n.id === selectedNodeId) ?? null,
-    [venue.nodes, selectedNodeId],
-  );
+  const zoneRows = useMemo(() => {
+    return venue.nodes
+      .map((node) => {
+        const occ = snapshot?.nodeOccupancy?.[node.id] ?? 0;
+        const pct = node.capacity > 0 ? Math.min(100, Math.round((occ / node.capacity) * 100)) : 0;
+        const facility = venue.facilities.find((f) => f.nodeId === node.id);
+        return {
+          id: node.id,
+          name: facility?.name ?? node.name,
+          type: node.type,
+          occ,
+          capacity: node.capacity,
+          pct,
+          description: facility?.description,
+        };
+      })
+      .sort((a, b) => b.occ - a.occ);
+  }, [venue.nodes, venue.facilities, snapshot?.nodeOccupancy]);
 
-  const selectedFacility = useMemo(
-    () => venue.facilities.find((f) => f.nodeId === selectedNodeId) ?? null,
-    [venue.facilities, selectedNodeId],
+  const selectedZone = useMemo(
+    () => zoneRows.find((z) => z.id === selectedNodeId) ?? null,
+    [zoneRows, selectedNodeId],
   );
-
-  const selectedOccupancy = selectedNodeId ? (snapshot?.nodeOccupancy?.[selectedNodeId] ?? 0) : 0;
 
   return (
     <div className="experience-layout">
@@ -49,7 +61,7 @@ export function OrganizerView({ venue, stream }: OrganizerViewProps) {
           <span className="kpi-label">
             {mode === 'live' ? 'Live Sharing Attendees' : 'Simulated Attendees'}
           </span>
-          <span className="kpi-value">
+          <span className="kpi-value tabular">
             {snapshot?.totalAgents ?? (mode === 'live' ? 0 : population)}
           </span>
         </div>
@@ -61,13 +73,13 @@ export function OrganizerView({ venue, stream }: OrganizerViewProps) {
         </div>
         <div className="kpi-card">
           <span className="kpi-label">Crowded Zones / Paths</span>
-          <span className="kpi-value">{crowdedZonesCount}</span>
+          <span className="kpi-value tabular">{crowdedZonesCount}</span>
         </div>
         <div className="kpi-card">
           <span className="kpi-label">
             {mode === 'live' ? 'Telemetry Privacy' : 'Simulation Status'}
           </span>
-          <span className="kpi-value mono">
+          <span className="kpi-value mono tabular">
             {mode === 'live'
               ? 'Aggregated Only'
               : `Tick #${snapshot?.tick ?? 0} · ${running ? 'Running' : 'Paused'}`}
@@ -112,7 +124,7 @@ export function OrganizerView({ venue, stream }: OrganizerViewProps) {
             }}
           >
             <label htmlFor="population-slider">
-              Population: <strong>{pendingPop}</strong>
+              Population <strong className="tabular">{pendingPop}</strong>
             </label>
             <input
               id="population-slider"
@@ -155,11 +167,24 @@ export function OrganizerView({ venue, stream }: OrganizerViewProps) {
 
       <div className="workspace-grid">
         <section className="map-panel" aria-label="Interactive venue map">
+          <div className="panel-header">
+            <div>
+              <h2 className="panel-title">Venue Crowd Map</h2>
+              <span className="panel-subtitle">
+                {venue.bounds.widthMeters}m × {venue.bounds.heightMeters}m grounds · Click any zone to inspect
+              </span>
+            </div>
+            <span className="panel-meta mono tabular">
+              {mode === 'live' ? 'LIVE AGGREGATE' : `TICK ${snapshot?.tick ?? 0}`}
+            </span>
+          </div>
+
           {!snapshot && (
             <div className="loading-banner" role="status">
               Connecting to crowd telemetry stream...
             </div>
           )}
+
           <VenueMap
             venue={venue}
             snapshot={snapshot}
@@ -172,19 +197,24 @@ export function OrganizerView({ venue, stream }: OrganizerViewProps) {
 
         <aside className="side-panel" aria-label="Zone inspector and alerts">
           <div className="inspector-card">
-            <h3>Selected Zone</h3>
-            {selectedNode ? (
+            <div className="card-header-row">
+              <h3>Selected Zone</h3>
+              {selectedZone && (
+                <span className="zone-type-tag">{selectedZone.type}</span>
+              )}
+            </div>
+            {selectedZone ? (
               <div className="inspector-details">
-                <div className="inspector-title">{selectedFacility?.name ?? selectedNode.name}</div>
-                <div className="inspector-meta">
-                  Type: <span>{selectedNode.type}</span> · Capacity: <span>{selectedNode.capacity}</span>
+                <div className="inspector-title">{selectedZone.name}</div>
+                <div className="inspector-stat tabular">
+                  <span>
+                    {mode === 'live' ? 'Live' : 'Simulated'} Occupancy:{' '}
+                    <strong>{selectedZone.occ}</strong> / {selectedZone.capacity}
+                  </span>
+                  <span className="mono">{selectedZone.pct}%</span>
                 </div>
-                <div className="inspector-stat">
-                  {mode === 'live' ? 'Live' : 'Simulated'} Occupancy:{' '}
-                  <strong>{selectedOccupancy}</strong> attendees
-                </div>
-                {selectedFacility?.description && (
-                  <p className="inspector-desc">{selectedFacility.description}</p>
+                {selectedZone.description && (
+                  <p className="inspector-desc">{selectedZone.description}</p>
                 )}
               </div>
             ) : (
@@ -192,11 +222,49 @@ export function OrganizerView({ venue, stream }: OrganizerViewProps) {
             )}
           </div>
 
+          <div className="inspector-card table-card">
+            <div className="card-header-row">
+              <h3>Zone Occupancy</h3>
+              <span className="muted tabular">{zoneRows.length} zones</span>
+            </div>
+            <div className="table-scroll">
+              <table className="ops-table">
+                <thead>
+                  <tr>
+                    <th>Zone</th>
+                    <th className="num">Occ / Cap</th>
+                    <th className="num">Load</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {zoneRows.map((row) => (
+                    <tr
+                      key={row.id}
+                      className={row.id === selectedNodeId ? 'selected' : ''}
+                      onClick={() => setSelectedNodeId(row.id)}
+                    >
+                      <td>
+                        <span className="table-zone-name">{row.name}</span>
+                      </td>
+                      <td className="num mono tabular">
+                        {row.occ}/{row.capacity}
+                      </td>
+                      <td className="num mono tabular">{row.pct}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <div className="inspector-card">
-            <h3>Active Congestion Alerts ({snapshot?.activeAlerts.length ?? 0})</h3>
+            <div className="card-header-row">
+              <h3>Active Congestion Alerts</h3>
+              <span className="alert-count tabular">{snapshot?.activeAlerts.length ?? 0}</span>
+            </div>
             {snapshot && snapshot.activeAlerts.length > 0 ? (
               <ul className="alert-list">
-                {snapshot.activeAlerts.slice(0, 6).map((alert) => (
+                {snapshot.activeAlerts.slice(0, 4).map((alert) => (
                   <li key={alert.id} className={`alert-item severity-${alert.severity}`}>
                     <strong>{alert.title}</strong>
                     <span>{alert.message}</span>

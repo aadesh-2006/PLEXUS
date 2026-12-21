@@ -72,8 +72,8 @@ export function App() {
           </span>
           <span>
             {stream.mode === 'live'
-              ? 'LIVE — Real attendee location data'
-              : 'SIMULATION — Synthetic attendee data'}
+              ? 'Real attendee location data (opt-in)'
+              : 'Synthetic attendee data for demonstration'}
           </span>
         </div>
 
